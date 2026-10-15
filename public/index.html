@@ -428,6 +428,97 @@
       margin: 0 auto;
     }
 
+    /* GPU Toggle Card */
+    .gpu-toggle-card {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      background: var(--input-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      padding: 14px;
+      cursor: pointer;
+      user-select: none;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .gpu-toggle-card:hover {
+      border-color: #3b4252;
+    }
+
+    .gpu-toggle-card input[type="checkbox"] {
+      position: absolute;
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .gpu-checkbox {
+      width: 20px;
+      height: 20px;
+      border-radius: 6px;
+      background: #1c1e26;
+      border: 1px solid var(--card-border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 2px;
+      transition: all 0.15s;
+    }
+
+    .gpu-checkbox .check-icon {
+      display: none;
+      color: #fff;
+    }
+
+    .gpu-toggle-card input[type="checkbox"]:checked + .gpu-checkbox {
+      background: var(--primary);
+      border-color: var(--primary);
+    }
+
+    .gpu-toggle-card input[type="checkbox"]:checked + .gpu-checkbox .check-icon {
+      display: block;
+    }
+
+    .gpu-toggle-card:has(input[type="checkbox"]:checked) {
+      border-color: rgba(37, 99, 235, 0.4);
+      background: rgba(37, 99, 235, 0.03);
+    }
+
+    .gpu-toggle-info {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .gpu-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .gpu-badge {
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.25);
+      color: #10b981;
+      font-size: 10px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .gpu-desc {
+      font-size: 11px;
+      color: var(--text-dim);
+      line-height: 1.45;
+    }
+
     .btn-submit {
       width: 100%;
       background: var(--primary);
@@ -798,6 +889,32 @@
         </div>
       </section>
 
+      <!-- Section 4: Software GPU & Optimasi -->
+      <section class="card">
+        <div class="card-title">
+          <span class="num">4</span>
+          <span>Akselerasi Grafis (Software GPU)</span>
+        </div>
+
+        <label class="gpu-toggle-card">
+          <input type="checkbox" id="enableGpu" name="enableGpu" checked>
+          <div class="gpu-checkbox">
+            <svg class="check-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+          </div>
+          <div class="gpu-toggle-info">
+            <div class="gpu-title">
+              <span>Pasang Software GPU 3D Acceleration</span>
+              <span class="gpu-badge">Mesa3D LLVMpipe</span>
+            </div>
+            <div class="gpu-desc">
+              Otomatis emulasi DirectX & OpenGL via CPU saat first boot Windows. Memungkinkan game (Roblox, Minecraft, Growtopia) & emulator berjalan di VPS tanpa kartu grafis fisik.
+            </div>
+          </div>
+        </label>
+      </section>
+
       <!-- Warning Notice -->
       <div class="warning-banner">
         <span class="warning-icon">⚠</span>
@@ -833,6 +950,7 @@
         <div class="summary-line"><span>OS:</span><strong id="sumOs">-</strong></div>
         <div class="summary-line"><span>RDP User:</span><strong id="sumUser">-</strong></div>
         <div class="summary-line"><span>RDP Port:</span><strong id="sumPort">-</strong></div>
+        <div class="summary-line"><span>Software GPU:</span><strong id="sumGpu">Aktif</strong></div>
       </div>
 
       <div class="modal-actions">
@@ -945,11 +1063,13 @@
       const osName = document.querySelector('.os-item.selected .os-name')?.textContent || 'Windows';
       const rdpUser = document.getElementById('rdpUser').value;
       const rdpPort = document.getElementById('rdpPort').value;
+      const isGpu = document.getElementById('enableGpu').checked;
 
       document.getElementById('sumIp').textContent = ip;
       document.getElementById('sumOs').textContent = osName;
       document.getElementById('sumUser').textContent = rdpUser;
       document.getElementById('sumPort').textContent = rdpPort;
+      document.getElementById('sumGpu').textContent = isGpu ? 'Aktif (Mesa3D)' : 'Nonaktif';
 
       document.getElementById('confirmModal').classList.add('open');
     }
@@ -966,6 +1086,7 @@
 
       const form = document.getElementById('installForm');
       const formData = new FormData(form);
+      const isGpu = document.getElementById('enableGpu').checked;
 
       const payload = {
         ip: formData.get('ip').trim(),
@@ -977,11 +1098,13 @@
         customIso: (formData.get('customIso') || '').trim(),
         rdpUser: formData.get('rdpUser').trim() || 'Ryudev',
         rdpPassword: formData.get('rdpPassword').trim() || 'Ryudevpro',
-        rdpPort: Number(formData.get('rdpPort')) || 3389
+        rdpPort: Number(formData.get('rdpPort')) || 3389,
+        enableGpu: isGpu
       };
 
       sessionStorage.setItem('rdp_session', JSON.stringify({
         ...payload,
+        enableGpu: isGpu,
         osName: document.querySelector('.os-item.selected .os-name')?.textContent || 'Windows 10 Pro',
         startTime: Date.now()
       }));

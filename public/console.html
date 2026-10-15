@@ -689,7 +689,8 @@
     }
 
     if (sessionData) {
-      document.getElementById('headerSub').textContent = `${sessionData.ip} — ${sessionData.osName}`;
+      const gpuLabel = sessionData.enableGpu ? ' • ⚡ Auto GPU' : '';
+      document.getElementById('headerSub').textContent = `${sessionData.ip} — ${sessionData.osName}${gpuLabel}`;
       document.getElementById('infoIp').textContent = sessionData.ip;
       document.getElementById('infoOs').textContent = sessionData.osName;
       document.getElementById('rdpIp').textContent = sessionData.ip;
@@ -698,6 +699,15 @@
       document.getElementById('rdpPass').textContent = sessionData.rdpPassword;
       startTimestamp = sessionData.startTime || Date.now();
       document.getElementById('infoStart').textContent = formatTime(new Date(startTimestamp));
+
+      if (sessionData.enableGpu) {
+        const note = document.createElement('div');
+        note.className = 'rdp-note';
+        note.style.borderLeft = '3px solid #10b981';
+        note.style.marginTop = '10px';
+        note.innerHTML = '⚡ <strong>Software GPU (Mesa3D LLVMpipe):</strong> Terpasang otomatis. Direct3D & OpenGL diemulasikan via CPU saat first boot.';
+        document.getElementById('rdpCard').appendChild(note);
+      }
     }
 
     // Polling Engine for Vercel

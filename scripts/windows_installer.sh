@@ -35,6 +35,7 @@ CUSTOM_ISO=""
 TARGET_USER=""
 TARGET_PASS=""
 TARGET_PORT=""
+ENABLE_GPU=""
 AUTO_CONFIRM=false
 
 while [[ "$#" -gt 0 ]]; do
@@ -44,6 +45,8 @@ while [[ "$#" -gt 0 ]]; do
         --user|--username) TARGET_USER="$2"; shift ;;
         --pass|--password) TARGET_PASS="$2"; shift ;;
         --port|--rdp-port) TARGET_PORT="$2"; shift ;;
+        --gpu|--enable-gpu) ENABLE_GPU=true ;;
+        --no-gpu) ENABLE_GPU=false ;;
         -y|--yes) AUTO_CONFIRM=true ;;
         --help|-h)
             echo "Usage: $0 [options]"
@@ -52,6 +55,8 @@ while [[ "$#" -gt 0 ]]; do
             echo "  --user <name>       Windows Username (Default: Ryudev)"
             echo "  --pass <password>   Windows RDP Password (Default: Ryudevpro)"
             echo "  --port <port>       Windows RDP Port (Default: 3389)"
+            echo "  --gpu               Pasang Software GPU 3D Acceleration (Mesa3D/LLVMpipe)"
+            echo "  --no-gpu            Jangan pasang Software GPU"
             echo "  -y, --yes           Langsung install tanpa prompt konfirmasi"
             exit 0
             ;;
@@ -150,6 +155,15 @@ if [ -z "$TARGET_PORT" ]; then
     TARGET_PORT=${TARGET_PORT:-$DEFAULT_RDP_PORT}
 fi
 
+if [ -z "$ENABLE_GPU" ]; then
+    read -rp "Pasang Software GPU 3D Acceleration (Mesa3D/LLVMpipe)? (Y/n): " GPU_INPUT
+    if [[ "$GPU_INPUT" =~ ^[Nn]$ ]]; then
+        ENABLE_GPU=false
+    else
+        ENABLE_GPU=true
+    fi
+fi
+
 echo -e "\n${CYAN}=====================================${NC}"
 echo -e "OS dipilih : ${BOLD}${GREEN}$SELECTED_NAME${NC}"
 echo -e "Username   : ${BOLD}$TARGET_USER${NC}"
@@ -157,6 +171,7 @@ echo -e "Password   : ${BOLD}$TARGET_PASS${NC}"
 echo -e "RDP Port   : ${BOLD}$TARGET_PORT${NC}"
 echo -e "SSH Port   : 22"
 echo -e "IP VPS     : ${BOLD}${YELLOW}$IP_VPS${NC}"
+echo -e "Auto GPU   : ${BOLD}$([ "$ENABLE_GPU" = true ] && echo -e "${GREEN}Aktif (Mesa3D LLVMpipe)${NC}" || echo "Nonaktif")${NC}"
 echo -e "${CYAN}=====================================${NC}"
 echo -e "${RED}${BOLD}WARNING: Semua data di VPS akan TERHAPUS & diformat!${NC}"
 
@@ -201,6 +216,40 @@ echo -e "${BLUE}[*] Mendownload script reinstall...${NC}"
 curl -sSL -O https://raw.githubusercontent.com/bin456789/reinstall/main/reinstall.sh || wget -qO reinstall.sh https://raw.githubusercontent.com/bin456789/reinstall/main/reinstall.sh
 chmod +x reinstall.sh
 echo -e "${GREEN}[✓] reinstall.sh berhasil didownload${NC}"
+
+# Inject Auto Software GPU patch if enabled
+if [ "$ENABLE_GPU" = true ]; then
+    echo -e "${BLUE}[*] Menyuntikkan konfigurasi Software GPU 3D (Mesa3D LLVMpipe)...${NC}"
+    cat << 'EOF_GPU_PATCH' > /tmp/patch_trans.sh
+#!/bin/sh
+TRANS_FILE="$1"
+[ -f "$TRANS_FILE" ] || exit 0
+if grep -q 'windows-gpu.bat' "$TRANS_FILE"; then
+  exit 0
+fi
+
+TMP_FILE=$(mktemp)
+while IFS= read -r line || [ -n "$line" ]; do
+    echo "$line" >> "$TMP_FILE"
+    if echo "$line" | grep -q 'bats=.*windows-resize\.bat'; then
+        cat << 'EOF_GPU_BAT' >> "$TMP_FILE"
+    cat << 'EOF_GPU_SCRIPT' > $os_dir/windows-gpu.bat
+@echo off
+powershell -ExecutionPolicy Bypass -NoLogo -NoProfile -NonInteractive -Command "irm https://raw.githubusercontent.com/RyuGameDev/rdp-installer/main/scripts/enable_software_gpu.ps1 | iex" > C:\gpu_install.log 2>&1
+del "%~f0"
+EOF_GPU_SCRIPT
+    unix2dos $os_dir/windows-gpu.bat
+    bats="$bats windows-gpu.bat"
+EOF_GPU_BAT
+    fi
+done < "$TRANS_FILE"
+mv "$TMP_FILE" "$TRANS_FILE"
+EOF_GPU_PATCH
+    chmod +x /tmp/patch_trans.sh
+
+    sed -i 's|chmod a+x \$initrd_dir/trans.sh|[ -f /tmp/patch_trans.sh ] \&\& /tmp/patch_trans.sh \$initrd_dir/trans.sh; chmod a+x \$initrd_dir/trans.sh|' reinstall.sh
+    echo -e "${GREEN}[✓] Software GPU auto-installer siap dipasang di first boot Windows${NC}"
+fi
 
 # 4. Detect Disk
 PRIMARY_DISK=$(lsblk -dn -o NAME,TYPE | grep -E 'disk' | head -n1 | awk '{print $1}')

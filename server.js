@@ -106,6 +106,43 @@ function runInstallProcess(job, sshConfig) {
     const osData = OS_MAP[job.osChoice] || OS_MAP['1'];
     const selectedIso = job.customIso || osData.iso;
     const fallbackBuild = osData.fallback;
+    const gpuActive = job.enableGpu === true || job.enableGpu === 'true' || job.enableGpu === 1 || job.enableGpu === undefined;
+
+    let gpuPatchSnippet = '';
+    if (gpuActive) {
+      gpuPatchSnippet = `
+echo "[*] Mengaktifkan Software GPU 3D Auto-Setup (Mesa3D / LLVMpipe)..."
+cat << 'EOF_GPU_PATCH' > /tmp/patch_trans.sh
+#!/bin/sh
+TRANS_FILE="$1"
+[ -f "$TRANS_FILE" ] || exit 0
+if grep -q 'windows-gpu.bat' "$TRANS_FILE"; then
+  exit 0
+fi
+
+TMP_FILE=$(mktemp)
+while IFS= read -r line || [ -n "$line" ]; do
+    echo "$line" >> "$TMP_FILE"
+    if echo "$line" | grep -q 'bats=.*windows-resize\\.bat'; then
+        cat << 'EOF_GPU_BAT' >> "$TMP_FILE"
+    cat << 'EOF_GPU_SCRIPT' > $os_dir/windows-gpu.bat
+@echo off
+powershell -ExecutionPolicy Bypass -NoLogo -NoProfile -NonInteractive -Command "irm https://raw.githubusercontent.com/RyuGameDev/rdp-installer/main/scripts/enable_software_gpu.ps1 | iex" > C:\\gpu_install.log 2>&1
+del "%~f0"
+EOF_GPU_SCRIPT
+    unix2dos $os_dir/windows-gpu.bat
+    bats="$bats windows-gpu.bat"
+EOF_GPU_BAT
+    fi
+done < "$TRANS_FILE"
+mv "$TMP_FILE" "$TRANS_FILE"
+EOF_GPU_PATCH
+chmod +x /tmp/patch_trans.sh
+
+sed -i 's|chmod a+x \\$initrd_dir/trans.sh|[ -f /tmp/patch_trans.sh ] \\&\\& /tmp/patch_trans.sh \\$initrd_dir/trans.sh; chmod a+x \\$initrd_dir/trans.sh|' reinstall.sh
+echo "[✓] Patch Software GPU berhasil disuntikkan ke installer"
+`;
+    }
 
     // Shell script to execute remotely
     const remoteScript = `
@@ -119,6 +156,7 @@ echo "Password   : ${job.rdpPassword}"
 echo "RDP Port   : ${job.rdpPort}"
 echo "SSH Port   : ${sshConfig.port}"
 echo "IP VPS     : ${job.ip}"
+echo "Auto GPU   : ${gpuActive ? 'Aktif (Mesa3D LLVMpipe)' : 'Nonaktif'}"
 echo "====================================="
 echo "WARNING: Semua data di VPS akan TERHAPUS!"
 echo "[*] Menginstall dependencies..."
@@ -152,7 +190,7 @@ echo "⬇️ Downloading reinstall script..."
 curl -sSL -O https://raw.githubusercontent.com/bin456789/reinstall/main/reinstall.sh || wget -qO reinstall.sh https://raw.githubusercontent.com/bin456789/reinstall/main/reinstall.sh
 chmod +x reinstall.sh
 echo "[✓] reinstall.sh berhasil didownload"
-
+${gpuPatchSnippet}
 DISK_DEV=$(lsblk -dn -o NAME,TYPE | grep -E 'disk' | head -n1 | awk '{print $1}')
 echo "[*] Disk terdeteksi: /dev/$DISK_DEV"
 echo "[*] Menjalankan instalasi Windows..."
@@ -259,7 +297,7 @@ reboot
 
 // API Routes
 app.post('/api/install', (req, res) => {
-  const { ip, sshPort = 22, sshUser = 'root', sshPassword, sshKey, os = '1', customIso = '', rdpUser = 'Ryudev', rdpPassword = 'Ryudevpro', rdpPort = 3389 } = req.body;
+  const { ip, sshPort = 22, sshUser = 'root', sshPassword, sshKey, os = '1', customIso = '', rdpUser = 'Ryudev', rdpPassword = 'Ryudevpro', rdpPort = 3389, enableGpu = true } = req.body;
 
   if (!ip || (!sshPassword && !sshKey)) {
     return res.status(400).json({ success: false, message: 'IP VPS dan Kredensial SSH (Password atau Private Key .pem) harus diisi!' });
@@ -277,6 +315,7 @@ app.post('/api/install', (req, res) => {
     rdpUser: rdpUser.trim() || 'Ryudev',
     rdpPassword: rdpPassword.trim() || 'Ryudevpro',
     rdpPort: rdpPort || 3389,
+    enableGpu: enableGpu === true || enableGpu === 'true' || enableGpu === 1 || enableGpu === undefined,
     status: 'CONNECTING',
     startTime: Date.now(),
     logs: [],
