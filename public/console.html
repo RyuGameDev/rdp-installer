@@ -200,6 +200,31 @@
     }
     .step-sep.done { background: var(--accent-green); }
 
+    /* Architecture Notice Banner */
+    .ram-notice-banner {
+      background: rgba(37, 99, 235, 0.08);
+      border: 1px solid rgba(37, 99, 235, 0.2);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+      font-size: 12px;
+      color: #93c5fd;
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      margin-bottom: 16px;
+      line-height: 1.5;
+    }
+    .ram-notice-banner .notice-icon {
+      font-size: 14px;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+    .ram-notice-banner strong {
+      color: #bfdbfe;
+      display: block;
+      margin-bottom: 2px;
+    }
+
     /* Terminal Console */
     .terminal-card {
       background: var(--terminal-bg);
@@ -467,15 +492,24 @@
     <!-- Stepper (Responsive Horizontal) -->
     <div class="stepper-wrap">
       <div class="stepper" id="stepper">
-        <div class="step-node active" data-s="CONNECTING"><div class="step-dot"></div><span>1. Konek SSH</span></div>
+        <div class="step-node active" data-s="CONNECTING"><div class="step-dot"></div><span>1. Siapkan Netboot</span></div>
         <div class="step-sep" data-l="1"></div>
-        <div class="step-node" data-s="DOWNLOADING"><div class="step-dot"></div><span>2. Unduh ISO</span></div>
+        <div class="step-node" data-s="RAM_BOOT"><div class="step-dot"></div><span>2. Masuk RAM Engine</span></div>
         <div class="step-sep" data-l="2"></div>
-        <div class="step-node" data-s="INSTALLING"><div class="step-dot"></div><span>3. Pasang Windows</span></div>
+        <div class="step-node" data-s="DOWNLOADING_OS"><div class="step-dot"></div><span>3. Unduh ISO di RAM</span></div>
         <div class="step-sep" data-l="3"></div>
-        <div class="step-node" data-s="REBOOTING"><div class="step-dot"></div><span>4. Reboot</span></div>
+        <div class="step-node" data-s="INSTALLING_OS"><div class="step-dot"></div><span>4. Pasang Windows & GPU</span></div>
         <div class="step-sep" data-l="4"></div>
-        <div class="step-node" data-s="DONE"><div class="step-dot"></div><span>5. Selesai</span></div>
+        <div class="step-node" data-s="DONE"><div class="step-dot"></div><span>5. RDP Siap</span></div>
+      </div>
+    </div>
+
+    <!-- Architecture Notice Banner -->
+    <div class="ram-notice-banner">
+      <div class="notice-icon">💡</div>
+      <div class="notice-body">
+        <strong>Mengapa VPS langsung me-reboot ke RAM di awal?</strong>
+        <span>Sistem Linux tidak bisa memformat harddisk-nya sendiri saat sedang berjalan. Oleh karena itu, installer sengaja me-reboot VPS ke <em>Alpine Netboot di RAM</em> dalam 20 detik pertama. Di dalam RAM inilah ISO Windows diunduh, harddisk diformat bersih, dan akselerasi GPU disuntikkan.</span>
       </div>
     </div>
 
@@ -555,12 +589,12 @@
   <div class="toast" id="toast"></div>
 
   <script>
-    const STEPS = ["CONNECTING", "DOWNLOADING", "INSTALLING", "REBOOTING", "DONE"];
+    const STEPS = ["CONNECTING", "RAM_BOOT", "DOWNLOADING_OS", "INSTALLING_OS", "DONE"];
     const LABELS = {
-      CONNECTING: "1. Konek SSH",
-      DOWNLOADING: "2. Unduh ISO",
-      INSTALLING: "3. Pasang OS",
-      REBOOTING: "4. Rebooting",
+      CONNECTING: "1. Siapkan Netboot",
+      RAM_BOOT: "2. Masuk RAM Engine",
+      DOWNLOADING_OS: "3. Unduh ISO di RAM",
+      INSTALLING_OS: "4. Pasang Windows & GPU",
       DONE: "5. Siap Digunakan",
       ERROR: "Gagal"
     };
@@ -627,7 +661,7 @@
         el.classList.toggle('done', i < idx);
       });
 
-      if (status === 'REBOOTING' || status === 'DONE') {
+      if (status !== 'CONNECTING') {
         document.getElementById('rdpCard').classList.add('show');
       }
 
@@ -726,7 +760,8 @@
             sshUser: sessionData.sshUser,
             sshPassword: sessionData.sshPassword,
             sshKey: sessionData.sshKey,
-            rdpPort: sessionData.rdpPort
+            rdpPort: sessionData.rdpPort,
+            startTime: sessionData.startTime || startTimestamp
           })
         });
 

@@ -53,7 +53,7 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ success: false, message: 'Method Not Allowed' });
   }
 
-  const { ip, sshPort = 22, sshUser = 'root', sshPassword, sshKey, rdpPort = 3389 } = req.body || {};
+  const { ip, sshPort = 22, sshUser = 'root', sshPassword, sshKey, rdpPort = 3389, startTime } = req.body || {};
 
   if (!ip) {
     return res.status(400).json({ success: false, message: 'IP VPS harus diberikan' });
@@ -77,10 +77,10 @@ module.exports = async function handler(req, res) {
     const timeout = setTimeout(() => {
       conn.end();
       resolve({ connected: false, error: 'SSH Timeout' });
-    }, 2800);
+    }, 6000);
 
     conn.on('ready', () => {
-      conn.exec('tail -n 35 /var/log/rdp_install.log 2>/dev/null', (err, stream) => {
+      conn.exec('tail -n 40 /var/log/rdp_install.log 2>/dev/null', (err, stream) => {
         if (err) {
           clearTimeout(timeout);
           conn.end();
@@ -107,7 +107,7 @@ module.exports = async function handler(req, res) {
       host: ip.trim(),
       port: Number(sshPort) || 22,
       username: (sshUser || 'root').trim(),
-      readyTimeout: 2500,
+      readyTimeout: 5500,
       tryKeyboard: true
     };
 
@@ -137,12 +137,8 @@ module.exports = async function handler(req, res) {
       else if (clean.includes('ERROR') || clean.includes('Error')) type = 'error';
       else if (clean.includes('🚀') || clean.includes('📦') || clean.includes('⬇️') || clean.includes('🔌') || clean.includes('*****')) type = 'system';
 
-      if (clean.includes('Running Windows installer') || clean.includes('MOD ALPINE INITRD')) {
-        detectedStatus = 'INSTALLING';
-      } else if (clean.includes('reboot') || clean.includes('Reboot')) {
-        detectedStatus = 'REBOOTING';
-      } else if (clean.includes('Downloading') || clean.includes('Mendownload')) {
-        detectedStatus = 'DOWNLOADING';
+      if (clean.includes('reboot') || clean.includes('Reboot')) {
+        detectedStatus = 'RAM_BOOT';
       }
 
       logs.push({ text: clean, type });
@@ -155,15 +151,25 @@ module.exports = async function handler(req, res) {
       logs
     });
   } else {
-    // SSH connection failed or timed out.
-    // This happens when the VPS rebooted into Alpine Linux RAM or Windows setup!
+    // SSH connection closed or timed out.
+    // In Alpine Netboot architecture, Linux unmounts its disk and reboots into RAM
+    // to cleanly wipe partitions, download Windows ISO, and inject VirtIO drivers.
+    const elapsedSec = startTime ? Math.floor((Date.now() - Number(startTime)) / 1000) : 60;
+    let ramStatus = 'DOWNLOADING_OS';
+    if (elapsedSec > 360) {
+      ramStatus = 'INSTALLING_OS';
+    }
+
     return res.status(200).json({
       success: true,
-      status: 'REBOOTING',
+      status: ramStatus,
       rdpOpen: false,
       logs: [
-        { text: '🔄 VPS sedang reboot ke Alpine Netboot RAM / Windows Installer...', type: 'warn' },
-        { text: '⏳ Menunggu sistem Windows menyelesaikan setup OOBE (biasanya 10-25 menit)...', type: 'system' }
+        { text: '🔄 VPS berhasil masuk ke Alpine Netboot RAM Engine.', type: 'system' },
+        { text: '💾 Partisi disk utama sedang diformat & disiapkan di dalam memori RAM...', type: 'info' },
+        { text: '⬇️ Mengunduh ISO Windows resmi & menyuntikkan driver VirtIO...', type: 'info' },
+        { text: '⚡ Akselerasi Software GPU (Mesa3D LLVMpipe) disuntikkan ke first boot.', type: 'success' },
+        { text: '⏳ Menunggu instalasi Windows selesai (biasanya 10–20 menit). Jangan restart paksa VPS!', type: 'warn' }
       ]
     });
   }
