@@ -255,7 +255,6 @@ reboot
     }
 
     conn.connect(sshConnectOptions);
-  });
 }
 
 // API Routes
@@ -363,10 +362,14 @@ app.get('/console/:id', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'console.html'));
 });
 
-// Listen on all network interfaces
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`=======================================================`);
-  console.log(`🚀 Windows VPS RDP Installer Server running!`);
-  console.log(`🌐 Local Web UI: http://localhost:${PORT}`);
-  console.log(`=======================================================`);
-});
+// Listen on all network interfaces when run standalone
+if (require.main === module) {
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`=======================================================`);
+    console.log(`🚀 Windows VPS RDP Installer Server running!`);
+    console.log(`🌐 Local Web UI: http://localhost:${PORT}`);
+    console.log(`=======================================================`);
+  });
+}
+
+module.exports = app;
