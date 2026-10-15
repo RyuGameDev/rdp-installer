@@ -2,475 +2,699 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Windows Install Console — RyuDev Deployer</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Deploy Console — RDP Installer</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #09090b;
+      --card: #121316;
+      --card-border: #22242a;
+      --terminal-bg: #0b0c0e;
+      --terminal-border: #1e2026;
+      --text: #f4f4f5;
+      --text-muted: #8b8f9e;
+      --text-dim: #525666;
+      --primary: #2563eb;
+      --accent-green: #10b981;
+      --accent-amber: #f59e0b;
+      --danger: #ef4444;
+      --radius: 12px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
     body {
-      background: #090d16;
-      color: #e6edf3;
-      font-family: 'JetBrains Mono', monospace;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
       min-height: 100vh;
       display: flex;
       flex-direction: column;
+      line-height: 1.5;
     }
 
-    .header {
-      background: #111726;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-      padding: 16px 24px;
-      display: flex;
-      align-items: center;
-      gap: 12px;
+    /* Top Navbar */
+    .navbar {
+      background: rgba(9, 9, 11, 0.9);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--card-border);
+      padding: 12px 16px;
       position: sticky;
       top: 0;
-      z-index: 10;
+      z-index: 40;
     }
 
-    .header-info h1 {
-      font-size: 15px;
-      color: #60a5fa;
-      font-family: 'Plus Jakarta Sans', sans-serif;
-      font-weight: 700;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .header-info .sub {
-      font-size: 12px;
-      color: #94a3b8;
-      font-family: 'Plus Jakarta Sans', sans-serif;
-      margin-top: 2px;
-    }
-
-    .status-badge {
-      margin-left: auto;
-      padding: 6px 14px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-family: 'Plus Jakarta Sans', sans-serif;
-      font-weight: 700;
-      background: rgba(59, 130, 246, 0.15);
-      color: #60a5fa;
-      border: 1px solid rgba(59, 130, 246, 0.3);
-      transition: all 0.3s;
-    }
-
-    .info-bar {
-      background: #0e1320;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-      padding: 12px 24px;
-      display: flex;
-      gap: 28px;
-      flex-wrap: wrap;
-    }
-
-    .info-item {
-      font-size: 12px;
-      font-family: 'Plus Jakarta Sans', sans-serif;
-    }
-
-    .info-item span { color: #64748b; margin-right: 6px; }
-    .info-item strong { color: #f1f5f9; font-weight: 600; }
-
-    .progress-bar-wrap {
-      background: #111726;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-      padding: 14px 24px;
-    }
-
-    .progress-steps {
-      display: flex;
-      gap: 0;
-      align-items: center;
-      overflow-x: auto;
-      max-width: 900px;
+    .nav-inner {
+      max-width: 720px;
       margin: 0 auto;
-    }
-
-    .step {
       display: flex;
       align-items: center;
-      gap: 8px;
-      font-size: 12px;
-      font-family: 'Plus Jakarta Sans', sans-serif;
-      font-weight: 600;
-      white-space: nowrap;
-      color: #64748b;
-      transition: all 0.3s;
-    }
-
-    .step.active { color: #60a5fa; }
-    .step.done { color: #34d399; }
-
-    .step-dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      background: #334155;
-      transition: all 0.3s;
-      flex-shrink: 0;
-    }
-
-    .step.active .step-dot {
-      background: #60a5fa;
-      box-shadow: 0 0 10px #60a5fa;
-    }
-
-    .step.done .step-dot {
-      background: #34d399;
-      box-shadow: 0 0 8px rgba(52, 211, 153, 0.5);
-    }
-
-    .step-line {
-      width: 32px;
-      height: 2px;
-      background: #334155;
-      margin: 0 8px;
-      flex-shrink: 0;
-      transition: all 0.3s;
-    }
-
-    .step-line.done { background: #34d399; }
-
-    .console-wrap {
-      padding: 24px;
-      max-width: 960px;
-      margin: 0 auto;
-      width: 100%;
-      flex: 1;
-    }
-
-    .console-label {
-      font-size: 11px;
-      color: #94a3b8;
-      font-family: 'Plus Jakarta Sans', sans-serif;
-      margin-bottom: 10px;
-      letter-spacing: 0.8px;
-      font-weight: 700;
-      text-transform: uppercase;
-      display: flex;
       justify-content: space-between;
     }
 
-    .console-box {
-      background: #040711;
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 12px;
-      padding: 20px;
-      min-height: 420px;
-      max-height: 60vh;
-      overflow-y: auto;
-      scroll-behavior: smooth;
-      box-shadow: inset 0 2px 10px rgba(0,0,0,0.5);
-    }
-
-    .log-line {
+    .nav-left {
       display: flex;
-      gap: 14px;
-      padding: 2px 0;
-      line-height: 1.6;
-      font-size: 13px;
+      align-items: center;
+      gap: 10px;
     }
 
-    .log-time {
-      color: #475569;
+    .btn-back {
+      background: #181922;
+      border: 1px solid var(--card-border);
+      color: var(--text-muted);
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-decoration: none;
+      transition: all 0.15s;
+    }
+
+    .btn-back:hover {
+      color: var(--text);
+      background: #232530;
+    }
+
+    .nav-title {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+    }
+
+    .nav-sub {
+      font-size: 11px;
+      color: var(--text-dim);
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(37, 99, 235, 0.12);
+      border: 1px solid rgba(37, 99, 235, 0.25);
+      color: #60a5fa;
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    /* Main Container */
+    .container {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 16px;
+      width: 100%;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* Meta Info Bar */
+    .meta-bar {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+      gap: 8px;
+    }
+
+    .meta-item {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      padding: 8px 12px;
+    }
+
+    .meta-label {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text-dim);
+      font-weight: 600;
+    }
+
+    .meta-val {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      font-family: 'JetBrains Mono', monospace;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Steps Stepper (Mobile Optimized Scrollable) */
+    .stepper-wrap {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      padding: 12px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .stepper-wrap::-webkit-scrollbar { display: none; }
+
+    .stepper {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 480px;
+    }
+
+    .step-node {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-dim);
+      white-space: nowrap;
+    }
+
+    .step-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #272a34;
+      flex-shrink: 0;
+    }
+
+    .step-node.active { color: #60a5fa; }
+    .step-node.active .step-dot { background: #60a5fa; box-shadow: 0 0 8px #60a5fa; }
+
+    .step-node.done { color: var(--accent-green); }
+    .step-node.done .step-dot { background: var(--accent-green); }
+
+    .step-sep {
+      flex: 1;
+      height: 1px;
+      background: #22242a;
+      min-width: 16px;
+    }
+    .step-sep.done { background: var(--accent-green); }
+
+    /* Terminal Console */
+    .terminal-card {
+      background: var(--terminal-bg);
+      border: 1px solid var(--terminal-border);
+      border-radius: var(--radius);
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 380px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+      overflow: hidden;
+    }
+
+    .terminal-header {
+      background: #121316;
+      border-bottom: 1px solid var(--terminal-border);
+      padding: 8px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .terminal-dots {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .tdot { width: 9px; height: 9px; border-radius: 50%; }
+    .tdot.r { background: #ef4444; }
+    .tdot.y { background: #f59e0b; }
+    .tdot.g { background: #10b981; }
+
+    .terminal-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .term-btn {
+      background: #1a1c22;
+      border: 1px solid var(--card-border);
+      color: var(--text-muted);
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 11px;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .term-btn:hover { color: var(--text); background: #262933; }
+
+    .terminal-body {
+      padding: 14px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      line-height: 1.6;
+      overflow-y: auto;
+      max-height: 55vh;
+      flex: 1;
+    }
+
+    .log-row {
+      display: flex;
+      gap: 10px;
+      word-break: break-all;
+      margin-bottom: 3px;
+    }
+
+    .log-ts {
+      color: #4b5162;
       flex-shrink: 0;
       user-select: none;
     }
 
-    .log-msg { word-break: break-all; }
-    .log-msg.info    { color: #e2e8f0; }
-    .log-msg.success { color: #34d399; font-weight: 600; }
-    .log-msg.warn    { color: #fbbf24; }
-    .log-msg.error   { color: #f87171; font-weight: 600; }
-    .log-msg.system  { color: #60a5fa; }
+    .log-text { color: #d1d5db; }
+    .log-text.system { color: #60a5fa; }
+    .log-text.success { color: #34d399; font-weight: 600; }
+    .log-text.warn { color: #fbbf24; }
+    .log-text.error { color: #f87171; font-weight: 600; }
 
-    .blink { animation: blink 1s step-end infinite; }
-    @keyframes blink { 50% { opacity: 0; } }
-
-    .cursor {
+    .cursor-blink {
       display: inline-block;
-      width: 8px;
-      height: 15px;
-      background: #34d399;
+      width: 7px;
+      height: 13px;
+      background: var(--accent-green);
       vertical-align: middle;
+      animation: blink 1s step-end infinite;
       margin-left: 4px;
     }
-    .cursor.hidden { display: none; }
+    @keyframes blink { 50% { opacity: 0; } }
 
-    /* RDP Credentials Box */
-    .rdp-info {
+    /* RDP Credentials Box (Clean Card) */
+    .rdp-card {
       display: none;
-      background: rgba(6, 78, 59, 0.25);
-      border: 1px solid rgba(52, 211, 153, 0.35);
-      border-radius: 14px;
-      padding: 20px;
-      margin-top: 20px;
-      font-family: 'Plus Jakarta Sans', sans-serif;
-      backdrop-filter: blur(10px);
+      background: #0f1612;
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      border-radius: var(--radius);
+      padding: 16px;
+      animation: fadeIn 0.3s ease;
     }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 
-    .rdp-info.show { display: block; animation: fadeIn 0.4s ease; }
-    @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    .rdp-card.show { display: block; }
 
-    .rdp-info h3 {
-      color: #34d399;
-      font-size: 15px;
-      font-weight: 700;
-      margin-bottom: 14px;
+    .rdp-header {
       display: flex;
       align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+
+    .rdp-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: #34d399;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn-download-rdp {
+      background: rgba(16, 185, 129, 0.15);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      color: #34d399;
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .btn-download-rdp:hover {
+      background: rgba(16, 185, 129, 0.25);
+    }
+
+    .rdp-grid {
+      display: grid;
+      grid-template-columns: 1fr;
       gap: 8px;
     }
 
-    .rdp-row {
+    @media (min-width: 480px) {
+      .rdp-grid {
+        grid-template-columns: 1fr 1fr;
+      }
+    }
+
+    .rdp-item {
+      background: #141f19;
+      border: 1px solid rgba(16, 185, 129, 0.15);
+      border-radius: 8px;
+      padding: 8px 12px;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 8px 0;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-      font-size: 13px;
     }
 
-    .rdp-row:last-child { border-bottom: none; }
-    .rdp-key { color: #94a3b8; font-weight: 500; }
-    .rdp-val { color: #f1f5f9; font-family: 'JetBrains Mono', monospace; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+    .rdp-item-info {
+      min-width: 0;
+    }
 
-    .copy-btn {
-      background: rgba(255, 255, 255, 0.08);
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      color: #94a3b8;
-      padding: 3px 10px;
-      border-radius: 6px;
-      cursor: pointer;
-      font-size: 11px;
-      font-family: 'Plus Jakarta Sans', sans-serif;
+    .rdp-item-label {
+      font-size: 10px;
+      color: #6ee7b7;
+      text-transform: uppercase;
       font-weight: 600;
-      transition: all 0.2s;
     }
 
-    .copy-btn:hover {
+    .rdp-item-val {
+      font-size: 13px;
+      font-family: 'JetBrains Mono', monospace;
       color: #fff;
-      border-color: #60a5fa;
-      background: rgba(96, 165, 250, 0.2);
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
-    .bottom-bar {
-      position: sticky;
-      bottom: 0;
-      background: #111726;
-      border-top: 1px solid rgba(255, 255, 255, 0.08);
-      padding: 12px 24px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 12px;
-      font-family: 'Plus Jakarta Sans', sans-serif;
-      color: #94a3b8;
+    .btn-copy-chip {
+      background: #1c2e24;
+      border: 1px solid rgba(16, 185, 129, 0.25);
+      color: #a7f3d0;
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .btn-copy-chip:hover {
+      background: #253d30;
+      color: #fff;
     }
 
-    .live-dot {
-      display: inline-block;
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: #34d399;
-      margin-right: 8px;
-      animation: pulse 1.5s ease-in-out infinite;
+    .rdp-note {
+      font-size: 11px;
+      color: #f59e0b;
+      margin-top: 10px;
+      line-height: 1.4;
     }
 
-    .live-dot.off { background: #64748b; animation: none; }
-    @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.4;transform:scale(0.8)} }
+    /* Toast */
+    .toast {
+      position: fixed;
+      top: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #1c1e26;
+      border: 1px solid var(--card-border);
+      color: #fff;
+      font-size: 13px;
+      padding: 8px 16px;
+      border-radius: 999px;
+      z-index: 200;
+      display: none;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+    }
+    .toast.show { display: block; animation: toastIn 0.2s ease; }
+    @keyframes toastIn { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translate(-50%, 0); } }
   </style>
 </head>
 <body>
 
-  <div class="header">
-    <div class="header-info">
-      <h1>🖥️ Windows Install Console</h1>
-      <div class="sub" id="headerSub">Memuat sesi instalasi...</div>
-    </div>
-    <div class="status-badge" id="statusBadge">⏳ Menghubungkan...</div>
-  </div>
-
-  <div class="info-bar">
-    <div class="info-item"><span>IP VPS:</span><strong id="infoIp">-</strong></div>
-    <div class="info-item"><span>OS:</span><strong id="infoOs">-</strong></div>
-    <div class="info-item"><span>Mulai:</span><strong id="infoStartTime">-</strong></div>
-    <div class="info-item"><span>Elapsed:</span><strong id="elapsed">0m 0s</strong></div>
-  </div>
-
-  <div class="progress-bar-wrap">
-    <div class="progress-steps" id="progressSteps">
-      <div class="step" data-s="CONNECTING"><div class="step-dot"></div>Konek SSH</div>
-      <div class="step-line" data-line="1"></div>
-      <div class="step" data-s="DOWNLOADING"><div class="step-dot"></div>Download ISO</div>
-      <div class="step-line" data-line="2"></div>
-      <div class="step" data-s="INSTALLING"><div class="step-dot"></div>Install Windows</div>
-      <div class="step-line" data-line="3"></div>
-      <div class="step" data-s="REBOOTING"><div class="step-dot"></div>Reboot</div>
-      <div class="step-line" data-line="4"></div>
-      <div class="step" data-s="DONE"><div class="step-dot"></div>Selesai ✅</div>
-    </div>
-  </div>
-
-  <div class="console-wrap">
-    <div class="console-label">
-      <span>LIVE TERMINAL OUTPUT</span>
-      <span id="logCount">0 events</span>
-    </div>
-    <div class="console-box" id="consoleBox">
-      <div id="logContainer"></div>
-      <span class="cursor blink" id="cursor"></span>
-    </div>
-
-    <div class="rdp-info" id="rdpInfo">
-      <h3>✅ Detail Akses RDP Windows:</h3>
-      <div class="rdp-row">
-        <span class="rdp-key">IP Address</span>
-        <span class="rdp-val"><span id="rdpValIp">-</span> <button class="copy-btn" onclick="copyField('rdpValIp', this)">Copy</button></span>
+  <!-- Top Navbar -->
+  <header class="navbar">
+    <div class="nav-inner">
+      <div class="nav-left">
+        <a href="/" class="btn-back" title="Kembali ke Setup">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+        </a>
+        <div>
+          <div class="nav-title" id="headerTitle">Deploy Console</div>
+          <div class="nav-sub" id="headerSub">Memuat sesi...</div>
+        </div>
       </div>
-      <div class="rdp-row">
-        <span class="rdp-key">Port RDP</span>
-        <span class="rdp-val"><span id="rdpValPort">3389</span> <button class="copy-btn" onclick="copyField('rdpValPort', this)">Copy</button></span>
+      <div class="status-badge" id="statusBadge">Connecting</div>
+    </div>
+  </header>
+
+  <!-- Main Container -->
+  <main class="container">
+
+    <!-- Meta Info Bar -->
+    <div class="meta-bar">
+      <div class="meta-item">
+        <div class="meta-label">IP VPS</div>
+        <div class="meta-val" id="infoIp">-</div>
       </div>
-      <div class="rdp-row">
-        <span class="rdp-key">Username</span>
-        <span class="rdp-val"><span id="rdpValUser">Administrator</span> <button class="copy-btn" onclick="copyField('rdpValUser', this)">Copy</button></span>
+      <div class="meta-item">
+        <div class="meta-label">Sistem Operasi</div>
+        <div class="meta-val" id="infoOs">-</div>
       </div>
-      <div class="rdp-row">
-        <span class="rdp-key">Password</span>
-        <span class="rdp-val"><span id="rdpValPass">Admin123</span> <button class="copy-btn" onclick="copyField('rdpValPass', this)">Copy</button></span>
+      <div class="meta-item">
+        <div class="meta-label">Mulai</div>
+        <div class="meta-val" id="infoStart">-</div>
       </div>
-      <div class="rdp-row" style="margin-top:8px; border:none;">
-        <span style="color:#fbbf24; font-size:12px;">⚠️ Catatan: Setelah Windows reboot pertama kali, tunggu 10-25 menit untuk proses Sysprep OOBE selesai sebelum RDP dapat terhubung.</span>
+      <div class="meta-item">
+        <div class="meta-label">Elapsed</div>
+        <div class="meta-val" id="infoElapsed">0m 0s</div>
       </div>
     </div>
-  </div>
 
-  <div class="bottom-bar">
-    <div>
-      <span class="live-dot" id="liveDot"></span>
-      <span id="liveText">Live — Terhubung ke VPS</span>
+    <!-- Stepper (Responsive Horizontal) -->
+    <div class="stepper-wrap">
+      <div class="stepper" id="stepper">
+        <div class="step-node active" data-s="CONNECTING"><div class="step-dot"></div><span>1. Konek SSH</span></div>
+        <div class="step-sep" data-l="1"></div>
+        <div class="step-node" data-s="DOWNLOADING"><div class="step-dot"></div><span>2. Unduh ISO</span></div>
+        <div class="step-sep" data-l="2"></div>
+        <div class="step-node" data-s="INSTALLING"><div class="step-dot"></div><span>3. Pasang Windows</span></div>
+        <div class="step-sep" data-l="3"></div>
+        <div class="step-node" data-s="REBOOTING"><div class="step-dot"></div><span>4. Reboot</span></div>
+        <div class="step-sep" data-l="4"></div>
+        <div class="step-node" data-s="DONE"><div class="step-dot"></div><span>5. Selesai</span></div>
+      </div>
     </div>
-    <div>
-      <a href="/" style="color:#60a5fa; text-decoration:none; font-weight:600;">← Kembali ke Dashboard</a>
+
+    <!-- RDP Credentials Card (Shows when DONE or REBOOTING) -->
+    <div class="rdp-card" id="rdpCard">
+      <div class="rdp-header">
+        <div class="rdp-title">
+          <span>✓ Kredensial RDP Siap</span>
+        </div>
+        <button type="button" class="btn-download-rdp" onclick="downloadRdpFile()">Unduh File .RDP</button>
+      </div>
+
+      <div class="rdp-grid">
+        <div class="rdp-item">
+          <div class="rdp-item-info">
+            <div class="rdp-item-label">Host / IP</div>
+            <div class="rdp-item-val" id="rdpIp">-</div>
+          </div>
+          <button type="button" class="btn-copy-chip" onclick="copyValue('rdpIp', this)">Salin</button>
+        </div>
+
+        <div class="rdp-item">
+          <div class="rdp-item-info">
+            <div class="rdp-item-label">Port RDP</div>
+            <div class="rdp-item-val" id="rdpPort">3389</div>
+          </div>
+          <button type="button" class="btn-copy-chip" onclick="copyValue('rdpPort', this)">Salin</button>
+        </div>
+
+        <div class="rdp-item">
+          <div class="rdp-item-info">
+            <div class="rdp-item-label">Username</div>
+            <div class="rdp-item-val" id="rdpUser">Administrator</div>
+          </div>
+          <button type="button" class="btn-copy-chip" onclick="copyValue('rdpUser', this)">Salin</button>
+        </div>
+
+        <div class="rdp-item">
+          <div class="rdp-item-info">
+            <div class="rdp-item-label">Password</div>
+            <div class="rdp-item-val" id="rdpPass">Admin123</div>
+          </div>
+          <button type="button" class="btn-copy-chip" onclick="copyValue('rdpPass', this)">Salin</button>
+        </div>
+      </div>
+
+      <div class="rdp-note">
+        Catatan: Saat fase Reboot, tunggu 10-20 menit hingga OOBE Windows selesai sebelum port 3389 dapat menerima koneksi.
+      </div>
     </div>
-  </div>
+
+    <!-- Terminal Console Card -->
+    <div class="terminal-card">
+      <div class="terminal-header">
+        <div class="terminal-dots">
+          <div class="tdot r"></div>
+          <div class="tdot y"></div>
+          <div class="tdot g"></div>
+        </div>
+        <div class="terminal-actions">
+          <span style="font-size:11px; color:#525666; font-family:'JetBrains Mono',monospace;" id="eventCount">0 baris</span>
+          <button type="button" class="term-btn" onclick="copyAllLogs()">Salin Log</button>
+        </div>
+      </div>
+
+      <div class="terminal-body" id="termBody">
+        <div id="logList"></div>
+        <span class="cursor-blink" id="cursor"></span>
+      </div>
+    </div>
+
+  </main>
+
+  <div class="toast" id="toast"></div>
 
   <script>
-    const jobId = window.location.pathname.split('/').pop();
-    const STATUS_ORDER = ["CONNECTING", "DOWNLOADING", "INSTALLING", "REBOOTING", "DONE"];
-    const STATUS_LABELS = {
-      CONNECTING: ["🔌 Menghubungkan SSH...", "#f59e0b"],
-      DOWNLOADING: ["⬇️ Downloading ISO & Engine...", "#3b82f6"],
-      INSTALLING: ["⚙️ Installing Windows...", "#8b5cf6"],
-      REBOOTING: ["🔄 Rebooting to Windows...", "#f97316"],
-      DONE: ["✅ Selesai!", "#10b981"],
-      ERROR: ["❌ Terjadi Kesalahan", "#ef4444"],
+    const STEPS = ["CONNECTING", "DOWNLOADING", "INSTALLING", "REBOOTING", "DONE"];
+    const LABELS = {
+      CONNECTING: "1. Konek SSH",
+      DOWNLOADING: "2. Unduh ISO",
+      INSTALLING: "3. Pasang OS",
+      REBOOTING: "4. Rebooting",
+      DONE: "5. Siap Digunakan",
+      ERROR: "Gagal"
     };
 
-    let logCount = 0;
-    let currentStatus = "CONNECTING";
     let startTimestamp = Date.now();
+    let currentStatus = "CONNECTING";
+    let allLogsText = [];
 
-    function formatClock(d) {
+    function formatTime(d = new Date()) {
       return d.toLocaleTimeString('id-ID', { hour12: false });
     }
 
-    function appendLog(time, message, type = 'info') {
-      const box = document.getElementById("logContainer");
-      const line = document.createElement("div");
-      line.className = "log-line";
-      line.innerHTML = `<span class="log-time">${time}</span><span class="log-msg ${type}">${escapeHtml(message)}</span>`;
-      box.appendChild(line);
-      logCount++;
-      document.getElementById("logCount").textContent = logCount + " events";
-      const cb = document.getElementById("consoleBox");
-      cb.scrollTop = cb.scrollHeight;
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      setTimeout(() => t.classList.remove('show'), 2000);
     }
 
-    function escapeHtml(text) {
-      const div = document.createElement('div');
-      div.textContent = text;
-      return div.innerHTML;
+    function copyValue(id, btn) {
+      const text = document.getElementById(id).textContent;
+      navigator.clipboard.writeText(text).then(() => {
+        showToast('Disalin: ' + text);
+      });
     }
 
-    function updateStatus(status) {
+    function copyAllLogs() {
+      navigator.clipboard.writeText(allLogsText.join('\n')).then(() => {
+        showToast('Semua log disalin ke clipboard');
+      });
+    }
+
+    function appendTerminalLog(time, msg, type = 'info') {
+      const box = document.getElementById('logList');
+      const row = document.createElement('div');
+      row.className = 'log-row';
+      row.innerHTML = `<span class="log-ts">${time}</span><span class="log-text ${type}">${escapeHtml(msg)}</span>`;
+      box.appendChild(row);
+      allLogsText.push(`[${time}] ${msg}`);
+
+      document.getElementById('eventCount').textContent = allLogsText.length + ' baris';
+
+      const term = document.getElementById('termBody');
+      term.scrollTop = term.scrollHeight;
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function updateStepStatus(status) {
       currentStatus = status;
-      const [label, color] = STATUS_LABELS[status] || ["⏳ Memproses...", "#64748b"];
-      const badge = document.getElementById("statusBadge");
-      badge.textContent = label;
-      badge.style.background = color + "22";
-      badge.style.color = color;
-      badge.style.borderColor = color + "55";
+      const badge = document.getElementById('statusBadge');
+      badge.textContent = LABELS[status] || status;
 
-      const idx = STATUS_ORDER.indexOf(status);
-      document.querySelectorAll(".step").forEach((el, i) => {
-        el.classList.remove("active", "done");
-        if (i < idx) el.classList.add("done");
-        else if (i === idx) el.classList.add("active");
-      });
-      document.querySelectorAll(".step-line").forEach((el, i) => {
-        el.classList.toggle("done", i < idx);
+      const idx = STEPS.indexOf(status);
+      document.querySelectorAll('.step-node').forEach((el, i) => {
+        el.classList.remove('active', 'done');
+        if (i < idx) el.classList.add('done');
+        else if (i === idx) el.classList.add('active');
       });
 
-      if (status === "REBOOTING" || status === "DONE") {
-        document.getElementById("rdpInfo").classList.add("show");
+      document.querySelectorAll('.step-sep').forEach((el, i) => {
+        el.classList.toggle('done', i < idx);
+      });
+
+      if (status === 'REBOOTING' || status === 'DONE') {
+        document.getElementById('rdpCard').classList.add('show');
       }
 
-      if (status === "DONE") {
-        document.getElementById("cursor").classList.add("hidden");
-        document.getElementById("liveDot").classList.add("off");
-        document.getElementById("liveText").textContent = "Install Selesai!";
+      if (status === 'DONE') {
+        document.getElementById('cursor').style.display = 'none';
+        badge.style.color = '#34d399';
+        badge.style.borderColor = 'rgba(16, 185, 129, 0.4)';
+        badge.style.background = 'rgba(16, 185, 129, 0.12)';
       }
     }
 
     function updateElapsed() {
       const sec = Math.floor((Date.now() - startTimestamp) / 1000);
       const m = Math.floor(sec / 60), s = sec % 60;
-      document.getElementById("elapsed").textContent = m + "m " + s + "s";
+      document.getElementById('infoElapsed').textContent = `${m}m ${s}s`;
     }
 
-    function copyField(elementId, btn) {
-      const text = document.getElementById(elementId).innerText;
-      navigator.clipboard.writeText(text).then(() => {
-        const oldText = btn.innerText;
-        btn.innerText = 'Copied!';
-        setTimeout(() => btn.innerText = oldText, 2000);
-      });
+    // Generate .RDP File for 1-tap connect on iOS, Android, macOS, and Windows
+    function downloadRdpFile() {
+      const ip = document.getElementById('rdpIp').textContent;
+      const port = document.getElementById('rdpPort').textContent;
+      const user = document.getElementById('rdpUser').textContent;
+
+      const rdpContent = [
+        `full address:s:${ip}:${port}`,
+        `username:s:${user}`,
+        `screen mode id:i:2`,
+        `desktopwidth:i:1920`,
+        `desktopheight:i:1080`,
+        `session bpp:i:32`,
+        `compression:i:1`,
+        `keyboardhook:i:2`,
+        `audiomode:i:0`,
+        `redirectclipboard:i:1`,
+        `prompt for credentials:i:1`,
+        `negotiate security layer:i:1`
+      ].join('\r\n');
+
+      const blob = new Blob([rdpContent], { type: 'application/x-rdp' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `vps-${ip}.rdp`;
+      a.click();
+      showToast('File vps.rdp diunduh!');
     }
 
-    // Dual-Mode Connection: Polling (Vercel Serverless) & SSE (Express Server)
+    // Load Session from sessionStorage (Vercel) or API (Express)
     const sessionRaw = sessionStorage.getItem('rdp_session');
     let sessionData = null;
     if (sessionRaw) {
       try { sessionData = JSON.parse(sessionRaw); } catch (e) {}
     }
 
-    // Populate UI with session data if available
     if (sessionData) {
       document.getElementById('headerSub').textContent = `${sessionData.ip} — ${sessionData.osName}`;
       document.getElementById('infoIp').textContent = sessionData.ip;
       document.getElementById('infoOs').textContent = sessionData.osName;
-      document.getElementById('rdpValIp').textContent = sessionData.ip;
-      document.getElementById('rdpValPort').textContent = sessionData.rdpPort;
-      document.getElementById('rdpValUser').textContent = sessionData.rdpUser;
-      document.getElementById('rdpValPass').textContent = sessionData.rdpPassword;
+      document.getElementById('rdpIp').textContent = sessionData.ip;
+      document.getElementById('rdpPort').textContent = sessionData.rdpPort;
+      document.getElementById('rdpUser').textContent = sessionData.rdpUser;
+      document.getElementById('rdpPass').textContent = sessionData.rdpPassword;
       startTimestamp = sessionData.startTime || Date.now();
-      document.getElementById('infoStartTime').textContent = formatClock(new Date(startTimestamp));
+      document.getElementById('infoStart').textContent = formatTime(new Date(startTimestamp));
     }
 
-    // Vercel Serverless Polling Engine
+    // Polling Engine for Vercel
     let pollInterval = null;
-    let renderedLogs = new Set();
+    let seenLogs = new Set();
 
-    async function pollVercel() {
+    async function pollStatus() {
       if (!sessionData) return;
       try {
         const res = await fetch('/api/poll', {
@@ -485,21 +709,20 @@
           })
         });
 
-        if (!res.ok) throw new Error('Poll error');
+        if (!res.ok) return;
         const data = await res.json();
 
         if (data.status) {
-          updateStatus(data.status);
+          updateStepStatus(data.status);
         }
 
         if (data.logs && Array.isArray(data.logs)) {
-          data.logs.forEach(item => {
-            const hash = typeof item === 'string' ? item : item.text;
-            if (!renderedLogs.has(hash)) {
-              renderedLogs.add(hash);
-              const text = typeof item === 'string' ? item : item.text;
-              const type = typeof item === 'object' && item.type ? item.type : 'info';
-              appendLog(formatClock(new Date()), text, type);
+          data.logs.forEach(l => {
+            const txt = typeof l === 'string' ? l : l.text;
+            if (!seenLogs.has(txt)) {
+              seenLogs.add(txt);
+              const type = typeof l === 'object' && l.type ? l.type : 'info';
+              appendTerminalLog(formatTime(), txt, type);
             }
           });
         }
@@ -507,74 +730,18 @@
         if (data.status === 'DONE') {
           clearInterval(pollInterval);
           pollInterval = null;
-          appendLog(formatClock(new Date()), '🎉 Windows RDP siap digunakan! Port 3389 berhasil terhubung!', 'success');
+          appendTerminalLog(formatTime(), 'Port 3389 aktif! Windows RDP siap terhubung.', 'success');
         }
-      } catch (err) {
-        document.getElementById("liveDot").classList.add("off");
-        document.getElementById("liveText").textContent = "Mencoba polling kembali...";
+      } catch (e) {
+        // network retry
       }
     }
 
-    // Check if running on Express with valid Job ID or Vercel
-    const isJobUUID = jobId && jobId.length >= 10 && !jobId.includes('.html');
-
-    if (isJobUUID) {
-      // Running on Express Server (SSE Mode)
-      async function loadJob() {
-        try {
-          const res = await fetch(`/api/job/${jobId}`);
-          if (!res.ok) throw new Error('Job tidak ditemukan');
-          const data = await res.json();
-
-          document.getElementById('headerSub').textContent = `${data.ip} — ${data.osName}`;
-          document.getElementById('infoIp').textContent = data.ip;
-          document.getElementById('infoOs').textContent = data.osName;
-          document.getElementById('rdpValIp').textContent = data.ip;
-          document.getElementById('rdpValPort').textContent = data.rdpPort;
-          document.getElementById('rdpValUser').textContent = data.rdpUser;
-          document.getElementById('rdpValPass').textContent = data.rdpPassword;
-
-          startTimestamp = data.startTime || Date.now();
-          document.getElementById('infoStartTime').textContent = formatClock(new Date(startTimestamp));
-          updateStatus(data.status);
-        } catch (err) {
-          console.error(err);
-        }
-      }
-
-      loadJob();
-      setInterval(updateElapsed, 1000);
-
-      const evtSource = new EventSource(`/console/stream/${jobId}`);
-      evtSource.onmessage = (e) => {
-        try {
-          const data = JSON.parse(e.data);
-          if (data.type === "status") {
-            updateStatus(data.status);
-          } else if (data.type === "log") {
-            appendLog(data.time, data.message, data.type);
-          }
-        } catch (err) {
-          console.error(err);
-        }
-      };
-
-      evtSource.onerror = () => {
-        document.getElementById("liveDot").classList.add("off");
-        document.getElementById("liveText").textContent = "Terputus — mencoba menyambung kembali...";
-      };
-
-      evtSource.onopen = () => {
-        document.getElementById("liveDot").classList.remove("off");
-        document.getElementById("liveText").textContent = "Live — Terhubung ke VPS";
-      };
-    } else {
-      // Running on Vercel Serverless (Polling Mode)
-      setInterval(updateElapsed, 1000);
-      appendLog(formatClock(new Date()), '🔌 Menghubungi serverless edge & memantau VPS...', 'system');
-      pollVercel();
-      pollInterval = setInterval(pollVercel, 2500);
-    }
+    // Initialize
+    setInterval(updateElapsed, 1000);
+    appendTerminalLog(formatTime(), 'Menghubungkan ke VPS target...', 'system');
+    pollStatus();
+    pollInterval = setInterval(pollStatus, 2500);
   </script>
 </body>
 </html>
