@@ -53,7 +53,7 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ success: false, message: 'Method Not Allowed' });
   }
 
-  const { ip, sshPort = 22, sshUser = 'root', sshPassword, rdpPort = 3389 } = req.body || {};
+  const { ip, sshPort = 22, sshUser = 'root', sshPassword, sshKey, rdpPort = 3389 } = req.body || {};
 
   if (!ip) {
     return res.status(400).json({ success: false, message: 'IP VPS harus diberikan' });
@@ -103,14 +103,21 @@ module.exports = async function handler(req, res) {
       resolve({ connected: false, error: err.message });
     });
 
-    conn.connect({
+    const sshConfig = {
       host: ip.trim(),
       port: Number(sshPort) || 22,
       username: (sshUser || 'root').trim(),
-      password: sshPassword,
       readyTimeout: 2500,
       tryKeyboard: true
-    });
+    };
+
+    if (sshKey && sshKey.trim()) {
+      sshConfig.privateKey = sshKey.trim();
+    } else {
+      sshConfig.password = sshPassword;
+    }
+
+    conn.connect(sshConfig);
   });
 
   const sshResult = await sshPromise;

@@ -19,7 +19,7 @@ flowchart TD
     G --> H[Partisi Disk: EFI Partition + NTFS]
     H --> I[Ekstrak install.wim menggunakan wimlib]
     I --> J[Inject VirtIO Drivers: viostor, netkvm, balloon]
-    J --> K[Inject unattend.xml: Set User Administrator, Password, RDP Port 3389]
+    J --> K[Inject unattend.xml: Set User Ryudev, Password, RDP Port 3389]
     K --> L[Reboot ke Windows Asli]
     L --> M[Windows OOBE Unattended Boot -> RDP Siap Digunakan!]
 ```
@@ -49,7 +49,7 @@ VPS KVM/QEMU menggunakan controller storage virtual (`virtio-scsi` / `viostor`) 
 ### 5. Konfigurasi Otomatis (Unattended Setup / `unattend.xml`)
 Sebelum reboot ke Windows, script menulis file konfigurasi `unattend.xml` ke dalam folder `C:\Windows\Panther\`:
 - Melewati setup awal OOBE (pilih bahasa, akun Microsoft, privasi).
-- Membuat akun `Administrator` dengan password yang Anda tentukan (contoh: `Admin123`).
+- Membuat akun `Ryudev` dengan password yang Anda tentukan (contoh: `Ryudevpro`).
 - Mengaktifkan Windows Remote Desktop (mengubah registry `fDenyTSConnections = 0`).
 - Membuka firewall Windows untuk port TCP 3389.
 - Meng-expand partisi Windows secara otomatis agar memenuhi seluruh ukuran hard disk VPS Anda.
@@ -89,7 +89,7 @@ Di dalam folder proyek ini (`d:\ryudev_area\rdp installer`), kami telah membuatk
 
 3. Anda juga bisa menjalankannya tanpa prompt (mode otomatis):
    ```bash
-   bash windows_installer.sh --os 1 --pass Admin123 --port 3389 -y
+   bash windows_installer.sh --os 1 --pass Ryudevpro --port 3389 -y
    ```
    *Daftar pilihan `--os`:*
    - `1`: Windows 10 Pro (Original)

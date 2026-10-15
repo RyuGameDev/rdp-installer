@@ -240,22 +240,30 @@ reboot
     updateStatus(job, 'ERROR');
   });
 
-  conn.connect({
-    host: sshConfig.host,
-    port: sshConfig.port,
-    username: sshConfig.username,
-    password: sshConfig.password,
-    readyTimeout: 30000,
-    tryKeyboard: true
+    const sshConnectOptions = {
+      host: sshConfig.host,
+      port: sshConfig.port,
+      username: sshConfig.username,
+      readyTimeout: 30000,
+      tryKeyboard: true
+    };
+
+    if (sshConfig.sshKey && sshConfig.sshKey.trim()) {
+      sshConnectOptions.privateKey = sshConfig.sshKey.trim();
+    } else {
+      sshConnectOptions.password = sshConfig.password;
+    }
+
+    conn.connect(sshConnectOptions);
   });
 }
 
 // API Routes
 app.post('/api/install', (req, res) => {
-  const { ip, sshPort = 22, sshUser = 'root', sshPassword, os = '1', customIso = '', rdpUser = 'Administrator', rdpPassword = 'Admin123', rdpPort = 3389 } = req.body;
+  const { ip, sshPort = 22, sshUser = 'root', sshPassword, sshKey, os = '1', customIso = '', rdpUser = 'Ryudev', rdpPassword = 'Ryudevpro', rdpPort = 3389 } = req.body;
 
-  if (!ip || !sshPassword) {
-    return res.status(400).json({ success: false, message: 'IP VPS dan Password SSH root harus diisi!' });
+  if (!ip || (!sshPassword && !sshKey)) {
+    return res.status(400).json({ success: false, message: 'IP VPS dan Kredensial SSH (Password atau Private Key .pem) harus diisi!' });
   }
 
   const id = crypto.randomUUID().replace(/-/g, '').slice(0, 24);
@@ -267,8 +275,8 @@ app.post('/api/install', (req, res) => {
     osChoice: os,
     osName: osData.name,
     customIso: customIso.trim(),
-    rdpUser: rdpUser.trim() || 'Administrator',
-    rdpPassword: rdpPassword.trim() || 'Admin123',
+    rdpUser: rdpUser.trim() || 'Ryudev',
+    rdpPassword: rdpPassword.trim() || 'Ryudevpro',
     rdpPort: rdpPort || 3389,
     status: 'CONNECTING',
     startTime: Date.now(),
@@ -283,7 +291,8 @@ app.post('/api/install', (req, res) => {
     host: job.ip,
     port: Number(sshPort) || 22,
     username: sshUser.trim() || 'root',
-    password: sshPassword
+    password: sshPassword,
+    sshKey: sshKey ? sshKey.trim() : ''
   });
 
   res.json({

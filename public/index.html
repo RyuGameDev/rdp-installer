@@ -252,6 +252,54 @@
       background: #272a36;
     }
 
+    /* Auth Method Toggle */
+    .auth-toggle {
+      display: flex;
+      background: var(--input-bg);
+      border: 1px solid var(--input-border);
+      border-radius: 8px;
+      padding: 3px;
+      gap: 4px;
+      margin-bottom: 12px;
+    }
+
+    .auth-tab {
+      flex: 1;
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      border-radius: 6px;
+      padding: 7px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.15s;
+    }
+
+    .auth-tab.active {
+      background: #20232c;
+      color: var(--text);
+      box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+    }
+
+    .mono-area {
+      width: 100%;
+      background: var(--input-bg);
+      border: 1px solid var(--input-border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12px;
+      color: var(--text);
+      font-family: 'JetBrains Mono', monospace;
+      outline: none;
+      resize: vertical;
+      line-height: 1.4;
+    }
+    .mono-area:focus {
+      border-color: var(--input-focus);
+    }
+
     /* OS Selection Pills / Cards */
     .os-list {
       display: grid;
@@ -582,6 +630,12 @@
           <span>Akses VPS Target</span>
         </div>
 
+        <!-- Auth Method Selector -->
+        <div class="auth-toggle">
+          <button type="button" class="auth-tab active" id="tabPass" onclick="setAuthMethod('password')">Password SSH</button>
+          <button type="button" class="auth-tab" id="tabKey" onclick="setAuthMethod('key')">Private Key (.pem)</button>
+        </div>
+
         <div class="field-row field-row-split">
           <div class="field">
             <label for="ip">IP VPS <span class="hint">IPv4 Publik</span></label>
@@ -604,11 +658,27 @@
               <input type="text" id="sshUser" name="sshUser" class="mono" value="root" required autocomplete="off">
             </div>
           </div>
-          <div class="field">
+          <div class="field" id="wrapPassword">
             <label for="sshPassword">Password Root</label>
             <div class="input-box">
-              <input type="password" id="sshPassword" name="sshPassword" placeholder="••••••••••••" required>
+              <input type="password" id="sshPassword" name="sshPassword" placeholder="••••••••••••">
               <button type="button" class="input-action-btn" onclick="togglePass('sshPassword', this)">Show</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- PEM Key Input (Hidden by default) -->
+        <div id="wrapKey" style="display:none; margin-top: 10px;">
+          <div class="field">
+            <label for="sshKey">
+              <span>SSH Private Key (.pem)</span>
+              <div>
+                <input type="file" id="pemFileInput" accept=".pem,.key,.txt" style="display:none" onchange="handlePemUpload(this)">
+                <button type="button" class="input-action-btn" style="position:static;" onclick="document.getElementById('pemFileInput').click()">Upload File .pem</button>
+              </div>
+            </label>
+            <div class="input-box">
+              <textarea id="sshKey" name="sshKey" class="mono-area" rows="4" placeholder="-----BEGIN RSA PRIVATE KEY-----&#10;...&#10;-----END RSA PRIVATE KEY-----" spellcheck="false"></textarea>
             </div>
           </div>
         </div>
@@ -705,7 +775,7 @@
           <div class="field">
             <label for="rdpUser">Username Windows</label>
             <div class="input-box">
-              <input type="text" id="rdpUser" name="rdpUser" class="mono" value="Administrator" required>
+              <input type="text" id="rdpUser" name="rdpUser" class="mono" value="Ryudev" required>
             </div>
           </div>
           <div class="field">
@@ -722,7 +792,7 @@
             <span class="hint">Minimal 6 karakter</span>
           </label>
           <div class="input-box">
-            <input type="text" id="rdpPassword" name="rdpPassword" class="mono" value="Admin123" required>
+            <input type="text" id="rdpPassword" name="rdpPassword" class="mono" value="Ryudevpro" required>
             <button type="button" class="input-action-btn" onclick="genPass()">Acak</button>
           </div>
         </div>
@@ -816,12 +886,59 @@
       setTimeout(() => t.classList.remove('show'), 2500);
     }
 
+    // Auth Method Switcher
+    let currentAuthMethod = 'password';
+
+    function setAuthMethod(method) {
+      currentAuthMethod = method;
+      const tabPass = document.getElementById('tabPass');
+      const tabKey = document.getElementById('tabKey');
+      const wrapPass = document.getElementById('wrapPassword');
+      const wrapKey = document.getElementById('wrapKey');
+
+      if (method === 'key') {
+        tabPass.classList.remove('active');
+        tabKey.classList.add('active');
+        wrapPass.style.display = 'none';
+        wrapKey.style.display = 'block';
+      } else {
+        tabKey.classList.remove('active');
+        tabPass.classList.add('active');
+        wrapKey.style.display = 'none';
+        wrapPass.style.display = 'block';
+      }
+    }
+
+    function handlePemUpload(input) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        document.getElementById('sshKey').value = e.target.result;
+        showToast('File ' + file.name + ' dimuat!');
+      };
+      reader.readAsText(file);
+    }
+
     // Modal Control
     function showConfirmModal() {
       const ip = document.getElementById('ip').value.trim();
       const sshPass = document.getElementById('sshPassword').value;
-      if (!ip || !sshPass) {
-        showToast('Isi IP VPS dan Password Root dahulu');
+      const sshKey = document.getElementById('sshKey').value.trim();
+
+      if (!ip) {
+        showToast('Isi IP VPS dahulu');
+        return;
+      }
+
+      if (currentAuthMethod === 'password' && !sshPass) {
+        showToast('Isi Password Root dahulu');
+        return;
+      }
+
+      if (currentAuthMethod === 'key' && !sshKey) {
+        showToast('Paste teks Private Key .pem dahulu');
         return;
       }
 
@@ -854,11 +971,12 @@
         ip: formData.get('ip').trim(),
         sshPort: Number(formData.get('sshPort')) || 22,
         sshUser: formData.get('sshUser').trim() || 'root',
-        sshPassword: formData.get('sshPassword'),
+        sshPassword: currentAuthMethod === 'password' ? formData.get('sshPassword') : '',
+        sshKey: currentAuthMethod === 'key' ? (formData.get('sshKey') || '').trim() : '',
         os: formData.get('os'),
         customIso: (formData.get('customIso') || '').trim(),
-        rdpUser: formData.get('rdpUser').trim() || 'Administrator',
-        rdpPassword: formData.get('rdpPassword').trim() || 'Admin123',
+        rdpUser: formData.get('rdpUser').trim() || 'Ryudev',
+        rdpPassword: formData.get('rdpPassword').trim() || 'Ryudevpro',
         rdpPort: Number(formData.get('rdpPort')) || 3389
       };
 

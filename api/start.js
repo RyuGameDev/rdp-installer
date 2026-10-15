@@ -29,15 +29,16 @@ module.exports = async function handler(req, res) {
     sshPort = 22,
     sshUser = 'root',
     sshPassword,
+    sshKey,
     os = '1',
     customIso = '',
-    rdpUser = 'Administrator',
-    rdpPassword = 'Admin123',
+    rdpUser = 'Ryudev',
+    rdpPassword = 'Ryudevpro',
     rdpPort = 3389
   } = req.body || {};
 
-  if (!ip || !sshPassword) {
-    return res.status(400).json({ success: false, message: 'IP VPS dan Password SSH root wajib diisi!' });
+  if (!ip || (!sshPassword && !sshKey)) {
+    return res.status(400).json({ success: false, message: 'IP VPS dan Kredensial SSH (Password atau Private Key .pem) wajib diisi!' });
   }
 
   const osData = OS_MAP[os] || OS_MAP['1'];
@@ -158,14 +159,21 @@ reboot
       reject(err);
     });
 
-    conn.connect({
+    const sshConfig = {
       host: ip.trim(),
       port: Number(sshPort) || 22,
       username: (sshUser || 'root').trim(),
-      password: sshPassword,
       readyTimeout: 6000,
       tryKeyboard: true
-    });
+    };
+
+    if (sshKey && sshKey.trim()) {
+      sshConfig.privateKey = sshKey.trim();
+    } else {
+      sshConfig.password = sshPassword;
+    }
+
+    conn.connect(sshConfig);
   });
 
   try {

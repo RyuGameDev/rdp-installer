@@ -16,8 +16,8 @@ BOLD='\033[1m'
 NC='\033[0m' # No Color
 
 # Default values
-DEFAULT_USER="Administrator"
-DEFAULT_PASS="Admin123"
+DEFAULT_USER="Ryudev"
+DEFAULT_PASS="Ryudevpro"
 DEFAULT_RDP_PORT="3389"
 DEFAULT_OS_CHOICE="1"
 
@@ -49,8 +49,8 @@ while [[ "$#" -gt 0 ]]; do
             echo "Usage: $0 [options]"
             echo "  --os <1-7>          Pilihan OS (1: Win10, 2: Win11, 3: Tiny10, 4: Tiny11, 5: Srv2022, 6: Srv2025, 7: Custom ISO)"
             echo "  --iso <url>         Custom direct ISO URL"
-            echo "  --user <name>       Windows Username (Default: Administrator)"
-            echo "  --pass <password>   Windows RDP Password (Default: Admin123)"
+            echo "  --user <name>       Windows Username (Default: Ryudev)"
+            echo "  --pass <password>   Windows RDP Password (Default: Ryudevpro)"
             echo "  --port <port>       Windows RDP Port (Default: 3389)"
             echo "  -y, --yes           Langsung install tanpa prompt konfirmasi"
             exit 0
@@ -136,12 +136,12 @@ esac
 
 # Interactive Username / Password / Port if not supplied
 if [ -z "$TARGET_USER" ]; then
-    read -rp "Username Windows [Default: Administrator]: " TARGET_USER
+    read -rp "Username Windows [Default: Ryudev]: " TARGET_USER
     TARGET_USER=${TARGET_USER:-$DEFAULT_USER}
 fi
 
 if [ -z "$TARGET_PASS" ]; then
-    read -rp "Password Windows [Default: Admin123]: " TARGET_PASS
+    read -rp "Password Windows [Default: Ryudevpro]: " TARGET_PASS
     TARGET_PASS=${TARGET_PASS:-$DEFAULT_PASS}
 fi
 
