@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Windows VPS Auto Installer — Cloud RDP Deployer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-base: #090d16;
+      --bg-card: rgba(18, 24, 38, 0.75);
+      --bg-card-hover: rgba(26, 34, 52, 0.9);
+      --border-color: rgba(255, 255, 255, 0.08);
+      --border-focus: #3b82f6;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --accent: #10b981;
+      --accent-glow: rgba(16, 185, 129, 0.25);
+      --text-main: #f3f4f6;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      --danger: #ef4444;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background-color: var(--bg-base);
+      background-image: 
+        radial-gradient(at 0% 0%, rgba(59, 130, 246, 0.12) 0px, transparent 50%),
+        radial-gradient(at 100% 100%, rgba(16, 185, 129, 0.08) 0px, transparent 50%),
+        radial-gradient(at 50% 50%, rgba(99, 102, 241, 0.05) 0px, transparent 50%);
+      color: var(--text-main);
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Header */
+    header {
+      border-bottom: 1px solid var(--border-color);
+      backdrop-filter: blur(12px);
+      background: rgba(9, 13, 22, 0.8);
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      padding: 16px 32px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      text-decoration: none;
+    }
+
+    .brand-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #3b82f6, #10b981);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      box-shadow: 0 0 20px rgba(59, 130, 246, 0.35);
+    }
+
+    .brand-text h1 {
+      font-size: 17px;
+      font-weight: 800;
+      color: #fff;
+      letter-spacing: -0.3px;
+    }
+
+    .brand-text p {
+      font-size: 12px;
+      color: var(--text-dim);
+    }
+
+    .badge-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(16, 185, 129, 0.1);
+      border: 1px solid rgba(16, 185, 129, 0.25);
+      color: #34d399;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+    }
+
+    .pulse-dot {
+      width: 6px;
+      height: 6px;
+      background: #34d399;
+      border-radius: 50%;
+      box-shadow: 0 0 8px #34d399;
+      animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.8); }
+    }
+
+    /* Container */
+    .container {
+      max-width: 1000px;
+      margin: 36px auto;
+      padding: 0 20px;
+      width: 100%;
+      flex: 1;
+    }
+
+    .hero-banner {
+      text-align: center;
+      margin-bottom: 36px;
+    }
+
+    .hero-banner h2 {
+      font-size: 32px;
+      font-weight: 800;
+      background: linear-gradient(180deg, #ffffff 0%, #94a3b8 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      margin-bottom: 10px;
+      letter-spacing: -0.5px;
+    }
+
+    .hero-banner p {
+      color: var(--text-muted);
+      font-size: 15px;
+      max-width: 650px;
+      margin: 0 auto;
+      line-height: 1.6;
+    }
+
+    /* Main Card */
+    .glass-card {
+      background: var(--bg-card);
+      backdrop-filter: blur(16px);
+      border: 1px solid var(--border-color);
+      border-radius: 20px;
+      padding: 32px;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+    }
+
+    .section-title {
+      font-size: 15px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--primary);
+      margin-bottom: 20px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 20px;
+      margin-bottom: 28px;
+    }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .form-group label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-muted);
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .form-group label span.helper {
+      color: var(--text-dim);
+      font-weight: 400;
+    }
+
+    .input-wrapper {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .input-wrapper input,
+    .input-wrapper select {
+      width: 100%;
+      background: rgba(13, 17, 23, 0.9);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      padding: 13px 16px;
+      font-size: 14px;
+      color: #fff;
+      font-family: inherit;
+      outline: none;
+      transition: all 0.2s ease;
+    }
+
+    .input-wrapper input:focus,
+    .input-wrapper select:focus {
+      border-color: var(--border-focus);
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25);
+    }
+
+    /* OS Selector Radio Cards */
+    .os-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-bottom: 28px;
+    }
+
+    .os-card {
+      position: relative;
+      background: rgba(13, 17, 23, 0.7);
+      border: 1px solid var(--border-color);
+      border-radius: 14px;
+      padding: 16px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .os-card:hover {
+      background: var(--bg-card-hover);
+      border-color: rgba(59, 130, 246, 0.4);
+      transform: translateY(-2px);
+    }
+
+    .os-card input[type="radio"] {
+      position: absolute;
+      opacity: 0;
+    }
+
+    .os-card.selected {
+      background: rgba(59, 130, 246, 0.12);
+      border-color: #3b82f6;
+      box-shadow: 0 0 15px rgba(59, 130, 246, 0.2);
+    }
+
+    .os-card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .os-icon {
+      font-size: 24px;
+    }
+
+    .os-tag {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text-muted);
+    }
+
+    .os-card.selected .os-tag {
+      background: #3b82f6;
+      color: #fff;
+    }
+
+    .os-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: #fff;
+    }
+
+    .os-desc {
+      font-size: 12px;
+      color: var(--text-dim);
+      line-height: 1.4;
+    }
+
+    /* Warning Alert */
+    .alert-danger {
+      background: rgba(239, 68, 68, 0.1);
+      border: 1px solid rgba(239, 68, 68, 0.25);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      gap: 12px;
+      margin-bottom: 28px;
+    }
+
+    .alert-icon {
+      font-size: 22px;
+      color: var(--danger);
+      flex-shrink: 0;
+    }
+
+    .alert-content h4 {
+      font-size: 14px;
+      font-weight: 700;
+      color: #fca5a5;
+      margin-bottom: 4px;
+    }
+
+    .alert-content p {
+      font-size: 12px;
+      color: #f87171;
+      line-height: 1.5;
+    }
+
+    /* Submit Button */
+    .btn-submit {
+      width: 100%;
+      background: linear-gradient(135deg, #2563eb, #3b82f6);
+      color: #fff;
+      border: none;
+      border-radius: 14px;
+      padding: 16px 24px;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      box-shadow: 0 10px 25px -5px rgba(59, 130, 246, 0.4);
+    }
+
+    .btn-submit:hover {
+      background: linear-gradient(135deg, #1d4ed8, #2563eb);
+      transform: translateY(-2px);
+      box-shadow: 0 15px 30px -5px rgba(59, 130, 246, 0.5);
+    }
+
+    .btn-submit:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    /* Features Grid */
+    .features-section {
+      margin-top: 48px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 20px;
+    }
+
+    .feature-card {
+      background: rgba(18, 24, 38, 0.4);
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+      padding: 20px;
+    }
+
+    .feature-card h3 {
+      font-size: 14px;
+      font-weight: 700;
+      color: #fff;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .feature-card p {
+      font-size: 12px;
+      color: var(--text-dim);
+      line-height: 1.6;
+    }
+
+    footer {
+      border-top: 1px solid var(--border-color);
+      padding: 24px 32px;
+      text-align: center;
+      font-size: 13px;
+      color: var(--text-dim);
+      margin-top: 40px;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <a href="/" class="brand">
+      <div class="brand-icon">⚡</div>
+      <div class="brand-text">
+        <h1>VPS Windows RDP Installer</h1>
+        <p>Convert Linux VPS to Windows RDP (Alpine Netboot Engine)</p>
+      </div>
+    </a>
+    <div class="badge-status">
+      <div class="pulse-dot"></div>
+      Server Online & Ready
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="hero-banner">
+      <h2>Ubah VPS Linux Jadi Windows RDP Otomatis</h2>
+      <p>Mendukung Ubuntu, Debian, CentOS, AlmaLinux, dan Rocky. Cukup masukkan IP VPS & password root, sistem akan mengurus sisanya dari netboot Alpine di RAM hingga RDP siap dipakai.</p>
+    </div>
+
+    <div class="glass-card">
+      <form id="installForm">
+
+        <!-- 1. Akses VPS -->
+        <div class="section-title">
+          <span>1. Informasi VPS Target</span>
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="ip">IP Address VPS <span class="helper">IPv4 Publik</span></label>
+            <div class="input-wrapper">
+              <input type="text" id="ip" name="ip" placeholder="Contoh: 213.163.200.245" required>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="sshPort">Port SSH <span class="helper">Default: 22</span></label>
+            <div class="input-wrapper">
+              <input type="number" id="sshPort" name="sshPort" value="22" required>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="sshUser">SSH User <span class="helper">Harus user dengan akses root</span></label>
+            <div class="input-wrapper">
+              <input type="text" id="sshUser" name="sshUser" value="root" required>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="sshPassword">Password SSH Root <span class="helper">Password VPS saat ini</span></label>
+            <div class="input-wrapper">
+              <input type="password" id="sshPassword" name="sshPassword" placeholder="••••••••••••" required>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. Pilih Sistem Operasi Windows -->
+        <div class="section-title">
+          <span>2. Pilih Edisi Windows</span>
+        </div>
+        <div class="os-grid" id="osGrid">
+          <label class="os-card selected">
+            <input type="radio" name="os" value="1" checked>
+            <div class="os-card-header">
+              <span class="os-icon">🪟</span>
+              <span class="os-tag">Populer</span>
+            </div>
+            <div class="os-title">Windows 10 Pro</div>
+            <div class="os-desc">Original Pro Edition x64. Stabil, kompatibilitas aplikasi tinggi. RAM min 2GB.</div>
+          </label>
+
+          <label class="os-card">
+            <input type="radio" name="os" value="2">
+            <div class="os-card-header">
+              <span class="os-icon">💎</span>
+              <span class="os-tag">Modern</span>
+            </div>
+            <div class="os-title">Windows 11 Pro</div>
+            <div class="os-desc">Original Windows 11 Pro dengan bypass TPM & SecureBoot otomatis.</div>
+          </label>
+
+          <label class="os-card">
+            <input type="radio" name="os" value="3">
+            <div class="os-card-header">
+              <span class="os-icon">🚀</span>
+              <span class="os-tag">Hemat RAM</span>
+            </div>
+            <div class="os-title">Tiny10 23H2 x64</div>
+            <div class="os-desc">Sangat ringan & tanpa bloatware. Cocok untuk VPS RAM 1GB - 2GB.</div>
+          </label>
+
+          <label class="os-card">
+            <input type="radio" name="os" value="4">
+            <div class="os-card-header">
+              <span class="os-icon">⚡</span>
+              <span class="os-tag">Ultra Cepat</span>
+            </div>
+            <div class="os-title">Tiny11 24H2 x64</div>
+            <div class="os-desc">Windows 11 versi debloated super enteng. Boot cepat dan konsumsi RAM irit.</div>
+          </label>
+
+          <label class="os-card">
+            <input type="radio" name="os" value="5">
+            <div class="os-card-header">
+              <span class="os-icon">🏢</span>
+              <span class="os-tag">Server</span>
+            </div>
+            <div class="os-title">Windows Server 2022</div>
+            <div class="os-desc">Server Datacenter / Standard. Cocok untuk hosting server, bot, dan database.</div>
+          </label>
+
+          <label class="os-card">
+            <input type="radio" name="os" value="6">
+            <div class="os-card-header">
+              <span class="os-icon">🌐</span>
+              <span class="os-tag">Terbaru</span>
+            </div>
+            <div class="os-title">Windows Server 2025</div>
+            <div class="os-desc">Edisi server generasi terbaru dari Microsoft dengan performa tinggi.</div>
+          </label>
+        </div>
+
+        <!-- Custom ISO input (hidden by default) -->
+        <div class="form-group" id="customIsoWrap" style="display:none; margin-bottom: 24px;">
+          <label for="customIso">Direct ISO URL <span class="helper">Link HTTP/HTTPS ISO kustom</span></label>
+          <div class="input-wrapper">
+            <input type="url" id="customIso" name="customIso" placeholder="https://domain.com/windows.iso">
+          </div>
+        </div>
+
+        <!-- 3. Konfigurasi RDP Baru -->
+        <div class="section-title">
+          <span>3. Kredensial RDP yang Akan Dibuat</span>
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="rdpUser">Username Windows</label>
+            <div class="input-wrapper">
+              <input type="text" id="rdpUser" name="rdpUser" value="Administrator" required>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="rdpPassword">Password RDP Baru</label>
+            <div class="input-wrapper">
+              <input type="text" id="rdpPassword" name="rdpPassword" value="Admin123" required>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="rdpPort">Port RDP</label>
+            <div class="input-wrapper">
+              <input type="number" id="rdpPort" name="rdpPort" value="3389" required>
+            </div>
+          </div>
+        </div>
+
+        <!-- Warning Alert -->
+        <div class="alert-danger">
+          <div class="alert-icon">⚠️</div>
+          <div class="alert-content">
+            <h4>Peringatan: Seluruh data di disk VPS akan terhapus bersih</h4>
+            <p>Proses ini akan mempartisi ulang hard disk VPS dan menginstall Windows secara fresh. Pastikan sudah membackup file penting di VPS Linux Anda sebelum memulai.</p>
+          </div>
+        </div>
+
+        <!-- Submit Button -->
+        <button type="submit" class="btn-submit" id="btnSubmit">
+          <span>🚀 Mulai Install Windows & Buka Console</span>
+        </button>
+
+      </form>
+    </div>
+
+    <!-- Feature Explanations -->
+    <div class="features-section">
+      <div class="feature-card">
+        <h3>🧠 Netboot via Alpine RAM</h3>
+        <p>Memuat kernel Linux ke dalam memory (RAM), memformat disk fisik tanpa terkunci OS lama, lalu menulis Windows secara langsung.</p>
+      </div>
+      <div class="feature-card">
+        <h3>🔌 Auto VirtIO Drivers</h3>
+        <p>Driver storage (viostor) dan network (netkvm) disuntikkan secara otomatis, menjamin Windows tidak akan mengalami BSOD Inaccessible Boot Device di VPS KVM/QEMU.</p>
+      </div>
+      <div class="feature-card">
+        <h3>📡 Unattended RDP Ready</h3>
+        <p>Panther sysprep otomatis membuat user Administrator, mengaktifkan service Remote Desktop, dan membuka port firewall sehingga RDP langsung siap pakai.</p>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    <p>Windows Auto Installer Platform • Menggunakan Alpine Netboot & upstream bin456789/reinstall</p>
+  </footer>
+
+  <script>
+    // Handle OS radio selection styling
+    const osCards = document.querySelectorAll('.os-card');
+    osCards.forEach(card => {
+      card.addEventListener('click', () => {
+        osCards.forEach(c => c.classList.remove('selected'));
+        card.classList.add('selected');
+        const radio = card.querySelector('input[type="radio"]');
+        if (radio) radio.checked = true;
+      });
+    });
+
+    // Form submit
+    const form = document.getElementById('installForm');
+    const btnSubmit = document.getElementById('btnSubmit');
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+
+      if (!confirm('Apakah Anda yakin ingin memulai proses install Windows? Semua data di VPS akan diformat!')) {
+        return;
+      }
+
+      btnSubmit.disabled = true;
+      btnSubmit.innerHTML = '<span>⏳ Menghubungi Server & Menyiapkan Session...</span>';
+
+      const formData = new FormData(form);
+      const payload = {
+        ip: formData.get('ip').trim(),
+        sshPort: Number(formData.get('sshPort')) || 22,
+        sshUser: formData.get('sshUser').trim() || 'root',
+        sshPassword: formData.get('sshPassword'),
+        os: formData.get('os'),
+        customIso: (formData.get('customIso') || '').trim(),
+        rdpUser: formData.get('rdpUser').trim() || 'Administrator',
+        rdpPassword: formData.get('rdpPassword').trim() || 'Admin123',
+        rdpPort: Number(formData.get('rdpPort')) || 3389
+      };
+
+      // Save to sessionStorage for console.html (works on Vercel without persistent DB)
+      sessionStorage.setItem('rdp_session', JSON.stringify({
+        ...payload,
+        osName: document.querySelector('.os-card.selected .os-title')?.textContent || 'Windows 10 Pro',
+        startTime: Date.now()
+      }));
+
+      try {
+        // Try Vercel Serverless endpoint first (/api/start), fallback to Express (/api/install)
+        let endpoint = '/api/start';
+        let res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        if (res.status === 404) {
+          endpoint = '/api/install';
+          res = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+        }
+
+        const data = await res.json();
+        if (data.success) {
+          // If Express returned consoleUrl with job ID
+          if (data.consoleUrl) {
+            window.location.href = data.consoleUrl;
+          } else {
+            // Vercel serverless deployment
+            window.location.href = '/console.html';
+          }
+        } else {
+          alert('Gagal memulai instalasi: ' + (data.message || 'Unknown error'));
+          btnSubmit.disabled = false;
+          btnSubmit.innerHTML = '<span>🚀 Mulai Install Windows & Buka Console</span>';
+        }
+      } catch (err) {
+        alert('Terjadi kesalahan jaringan: ' + err.message);
+        btnSubmit.disabled = false;
+        btnSubmit.innerHTML = '<span>🚀 Mulai Install Windows & Buka Console</span>';
+      }
+    });
+  </script>
+</body>
+</html>

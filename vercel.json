@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "cleanUrls": true,
+  "functions": {
+    "api/*.js": {
+      "maxDuration": 15
+    }
+  },
+  "rewrites": [
+    { "source": "/console", "destination": "/console.html" },
+    { "source": "/", "destination": "/index.html" }
+  ]
+}

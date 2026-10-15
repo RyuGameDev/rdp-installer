@@ -1,0 +1,193 @@
+const { Client } = require('ssh2');
+
+const OS_MAP = {
+  '1': { name: 'Windows 10 Pro (Original)', fallback: 'Windows 10 Pro', iso: 'https://pub-6dbb0a827a924e12aecd6e56406c953b.r2.dev/Windows10Pro.iso' },
+  '2': { name: 'Windows 11 Pro (Original)', fallback: 'Windows 11 Pro', iso: 'https://pub-6dbb0a827a924e12aecd6e56406c953b.r2.dev/Windows11Pro.iso' },
+  '3': { name: 'Tiny10 23H2 x64 (Ringan - Win10)', fallback: 'Windows 10 Pro', iso: 'https://archive.org/download/tiny-10-23-h2-x64/tiny10%2023h2%20x64.iso' },
+  '4': { name: 'Tiny11 24H2 x64 (Ringan - Win11)', fallback: 'Windows 11 Pro', iso: 'https://archive.org/download/tiny-11-23-h2-x64/tiny11%2023h2%20x64.iso' },
+  '5': { name: 'Windows Server 2022', fallback: 'Windows Server 2022 SERVERDATACENTER', iso: 'https://pub-6dbb0a827a924e12aecd6e56406c953b.r2.dev/WindowsServer2022.iso' },
+  '6': { name: 'Windows Server 2025 Datacenter', fallback: 'Windows Server 2025 SERVERDATACENTER', iso: 'https://pub-6dbb0a827a924e12aecd6e56406c953b.r2.dev/WindowsServer2025.iso' },
+  '7': { name: 'Custom Windows ISO', fallback: 'Windows 10 Pro', iso: '' }
+};
+
+module.exports = async function handler(req, res) {
+  // Set CORS headers
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+
+  if (req.method === 'OPTIONS') {
+    return res.status(200).end();
+  }
+
+  if (req.method !== 'POST') {
+    return res.status(405).json({ success: false, message: 'Method Not Allowed' });
+  }
+
+  const {
+    ip,
+    sshPort = 22,
+    sshUser = 'root',
+    sshPassword,
+    os = '1',
+    customIso = '',
+    rdpUser = 'Administrator',
+    rdpPassword = 'Admin123',
+    rdpPort = 3389
+  } = req.body || {};
+
+  if (!ip || !sshPassword) {
+    return res.status(400).json({ success: false, message: 'IP VPS dan Password SSH root wajib diisi!' });
+  }
+
+  const osData = OS_MAP[os] || OS_MAP['1'];
+  const targetIso = customIso || osData.iso;
+  const targetFallback = osData.fallback;
+
+  // Background script to deploy on remote VPS
+  const runnerScript = `#!/usr/bin/env bash
+export DEBIAN_FRONTEND=noninteractive
+LOG_FILE="/var/log/rdp_install.log"
+exec 1>> "$LOG_FILE"
+exec 2>&1
+
+echo "====================================="
+echo "WINDOWS AUTO INSTALLER v8.2"
+echo "====================================="
+echo "OS dipilih : ${osData.name}"
+echo "Username   : ${rdpUser}"
+echo "Password   : ${rdpPassword}"
+echo "RDP Port   : ${rdpPort}"
+echo "SSH Port   : ${sshPort}"
+echo "IP VPS     : ${ip}"
+echo "====================================="
+echo "WARNING: Semua data di VPS akan TERHAPUS!"
+echo "[*] Menginstall dependencies..."
+echo "📦 Installing dependencies..."
+
+if command -v apt-get >/dev/null 2>&1; then
+  apt-get update -y >/dev/null 2>&1
+  apt-get install -y curl wget extlinux mtools syslinux syslinux-common >/dev/null 2>&1
+elif command -v dnf >/dev/null 2>&1; then
+  dnf install -y curl wget syslinux mtools >/dev/null 2>&1
+elif command -v yum >/dev/null 2>&1; then
+  yum install -y curl wget syslinux mtools >/dev/null 2>&1
+fi
+
+echo "[✓] Dependencies selesai"
+echo "[*] Mendownload script reinstall..."
+echo "⬇️ Downloading reinstall script..."
+curl -sSL -O https://raw.githubusercontent.com/bin456789/reinstall/main/reinstall.sh || wget -qO reinstall.sh https://raw.githubusercontent.com/bin456789/reinstall/main/reinstall.sh
+chmod +x reinstall.sh
+echo "[✓] reinstall.sh berhasil didownload"
+
+DISK_DEV=\$(lsblk -dn -o NAME,TYPE | grep -E 'disk' | head -n1 | awk '{print \$1}')
+echo "[*] Disk terdeteksi: /dev/\$DISK_DEV"
+echo "[*] Menjalankan instalasi Windows..."
+echo "🚀 Running Windows installer..."
+
+USE_ISO=false
+if [ -n "${targetIso}" ]; then
+  HTTP_CODE=\$(curl -sIL -o /dev/null -w "%{http_code}" "${targetIso}" || echo "000")
+  if [ "\$HTTP_CODE" = "200" ] || [ "\$HTTP_CODE" = "206" ] || [ "\$HTTP_CODE" = "302" ]; then
+    USE_ISO=true
+  fi
+fi
+
+if [ "\$USE_ISO" = "true" ]; then
+  bash reinstall.sh windows \
+    --iso="${targetIso}" \
+    --image-name="${targetFallback}" \
+    --username="${rdpUser}" \
+    --password="${rdpPassword}" \
+    --rdp-port="${rdpPort}" \
+    --allow-ping
+else
+  bash reinstall.sh windows \
+    --image-name="${targetFallback}" \
+    --lang=en-us \
+    --username="${rdpUser}" \
+    --password="${rdpPassword}" \
+    --rdp-port="${rdpPort}" \
+    --allow-ping
+fi
+
+echo "====================================="
+echo "Install selesai! VPS akan reboot..."
+echo "Tunggu 15-30 menit lalu akses RDP ke: ${ip}:${rdpPort}"
+echo "====================================="
+echo "🔄 VPS reboot — tunggu 15–30 menit sebelum RDP..."
+sleep 3
+reboot
+`;
+
+  const conn = new Client();
+
+  // Promise with 7-second timeout for Vercel
+  const executePromise = new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      conn.end();
+      reject(new Error('Koneksi SSH Timeout (Pastikan IP dan Port SSH benar & tidak diblokir firewall)'));
+    }, 7000);
+
+    conn.on('ready', () => {
+      // Create script and trigger in detached background nohup
+      const encodedScript = Buffer.from(runnerScript).toString('base64');
+      const startCmd = `echo "${encodedScript}" | base64 -d > /root/run_rdp.sh && chmod +x /root/run_rdp.sh && > /var/log/rdp_install.log && (nohup /bin/bash /root/run_rdp.sh < /dev/null > /dev/null 2>&1 &) && echo "LAUNCHED"`;
+
+      conn.exec(startCmd, (err, stream) => {
+        if (err) {
+          clearTimeout(timeout);
+          conn.end();
+          return reject(err);
+        }
+
+        let output = '';
+        stream.on('data', (d) => { output += d.toString(); });
+        stream.on('close', () => {
+          clearTimeout(timeout);
+          conn.end();
+          resolve(output);
+        });
+      });
+    });
+
+    conn.on('error', (err) => {
+      clearTimeout(timeout);
+      conn.end();
+      reject(err);
+    });
+
+    conn.connect({
+      host: ip.trim(),
+      port: Number(sshPort) || 22,
+      username: (sshUser || 'root').trim(),
+      password: sshPassword,
+      readyTimeout: 6000,
+      tryKeyboard: true
+    });
+  });
+
+  try {
+    await executePromise;
+    return res.status(200).json({
+      success: true,
+      message: 'Instalasi Windows berhasil dimulai di latar belakang VPS!',
+      data: {
+        ip: ip.trim(),
+        sshPort: Number(sshPort) || 22,
+        sshUser: (sshUser || 'root').trim(),
+        osName: osData.name,
+        rdpUser,
+        rdpPassword,
+        rdpPort: Number(rdpPort) || 3389,
+        startedAt: Date.now()
+      }
+    });
+  } catch (err) {
+    return res.status(500).json({
+      success: false,
+      message: 'Gagal terhubung ke VPS: ' + (err.message || 'Unknown SSH Error')
+    });
+  }
+};

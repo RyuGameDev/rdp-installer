@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Windows Install Console — RyuDev Deployer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #090d16;
+      color: #e6edf3;
+      font-family: 'JetBrains Mono', monospace;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .header {
+      background: #111726;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      padding: 16px 24px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+
+    .header-info h1 {
+      font-size: 15px;
+      color: #60a5fa;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .header-info .sub {
+      font-size: 12px;
+      color: #94a3b8;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      margin-top: 2px;
+    }
+
+    .status-badge {
+      margin-left: auto;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-weight: 700;
+      background: rgba(59, 130, 246, 0.15);
+      color: #60a5fa;
+      border: 1px solid rgba(59, 130, 246, 0.3);
+      transition: all 0.3s;
+    }
+
+    .info-bar {
+      background: #0e1320;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+      padding: 12px 24px;
+      display: flex;
+      gap: 28px;
+      flex-wrap: wrap;
+    }
+
+    .info-item {
+      font-size: 12px;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+    }
+
+    .info-item span { color: #64748b; margin-right: 6px; }
+    .info-item strong { color: #f1f5f9; font-weight: 600; }
+
+    .progress-bar-wrap {
+      background: #111726;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      padding: 14px 24px;
+    }
+
+    .progress-steps {
+      display: flex;
+      gap: 0;
+      align-items: center;
+      overflow-x: auto;
+      max-width: 900px;
+      margin: 0 auto;
+    }
+
+    .step {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-weight: 600;
+      white-space: nowrap;
+      color: #64748b;
+      transition: all 0.3s;
+    }
+
+    .step.active { color: #60a5fa; }
+    .step.done { color: #34d399; }
+
+    .step-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #334155;
+      transition: all 0.3s;
+      flex-shrink: 0;
+    }
+
+    .step.active .step-dot {
+      background: #60a5fa;
+      box-shadow: 0 0 10px #60a5fa;
+    }
+
+    .step.done .step-dot {
+      background: #34d399;
+      box-shadow: 0 0 8px rgba(52, 211, 153, 0.5);
+    }
+
+    .step-line {
+      width: 32px;
+      height: 2px;
+      background: #334155;
+      margin: 0 8px;
+      flex-shrink: 0;
+      transition: all 0.3s;
+    }
+
+    .step-line.done { background: #34d399; }
+
+    .console-wrap {
+      padding: 24px;
+      max-width: 960px;
+      margin: 0 auto;
+      width: 100%;
+      flex: 1;
+    }
+
+    .console-label {
+      font-size: 11px;
+      color: #94a3b8;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      margin-bottom: 10px;
+      letter-spacing: 0.8px;
+      font-weight: 700;
+      text-transform: uppercase;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .console-box {
+      background: #040711;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 12px;
+      padding: 20px;
+      min-height: 420px;
+      max-height: 60vh;
+      overflow-y: auto;
+      scroll-behavior: smooth;
+      box-shadow: inset 0 2px 10px rgba(0,0,0,0.5);
+    }
+
+    .log-line {
+      display: flex;
+      gap: 14px;
+      padding: 2px 0;
+      line-height: 1.6;
+      font-size: 13px;
+    }
+
+    .log-time {
+      color: #475569;
+      flex-shrink: 0;
+      user-select: none;
+    }
+
+    .log-msg { word-break: break-all; }
+    .log-msg.info    { color: #e2e8f0; }
+    .log-msg.success { color: #34d399; font-weight: 600; }
+    .log-msg.warn    { color: #fbbf24; }
+    .log-msg.error   { color: #f87171; font-weight: 600; }
+    .log-msg.system  { color: #60a5fa; }
+
+    .blink { animation: blink 1s step-end infinite; }
+    @keyframes blink { 50% { opacity: 0; } }
+
+    .cursor {
+      display: inline-block;
+      width: 8px;
+      height: 15px;
+      background: #34d399;
+      vertical-align: middle;
+      margin-left: 4px;
+    }
+    .cursor.hidden { display: none; }
+
+    /* RDP Credentials Box */
+    .rdp-info {
+      display: none;
+      background: rgba(6, 78, 59, 0.25);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      border-radius: 14px;
+      padding: 20px;
+      margin-top: 20px;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      backdrop-filter: blur(10px);
+    }
+
+    .rdp-info.show { display: block; animation: fadeIn 0.4s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+    .rdp-info h3 {
+      color: #34d399;
+      font-size: 15px;
+      font-weight: 700;
+      margin-bottom: 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .rdp-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      font-size: 13px;
+    }
+
+    .rdp-row:last-child { border-bottom: none; }
+    .rdp-key { color: #94a3b8; font-weight: 500; }
+    .rdp-val { color: #f1f5f9; font-family: 'JetBrains Mono', monospace; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+
+    .copy-btn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      color: #94a3b8;
+      padding: 3px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 11px;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-weight: 600;
+      transition: all 0.2s;
+    }
+
+    .copy-btn:hover {
+      color: #fff;
+      border-color: #60a5fa;
+      background: rgba(96, 165, 250, 0.2);
+    }
+
+    .bottom-bar {
+      position: sticky;
+      bottom: 0;
+      background: #111726;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      color: #94a3b8;
+    }
+
+    .live-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #34d399;
+      margin-right: 8px;
+      animation: pulse 1.5s ease-in-out infinite;
+    }
+
+    .live-dot.off { background: #64748b; animation: none; }
+    @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.4;transform:scale(0.8)} }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <div class="header-info">
+      <h1>🖥️ Windows Install Console</h1>
+      <div class="sub" id="headerSub">Memuat sesi instalasi...</div>
+    </div>
+    <div class="status-badge" id="statusBadge">⏳ Menghubungkan...</div>
+  </div>
+
+  <div class="info-bar">
+    <div class="info-item"><span>IP VPS:</span><strong id="infoIp">-</strong></div>
+    <div class="info-item"><span>OS:</span><strong id="infoOs">-</strong></div>
+    <div class="info-item"><span>Mulai:</span><strong id="infoStartTime">-</strong></div>
+    <div class="info-item"><span>Elapsed:</span><strong id="elapsed">0m 0s</strong></div>
+  </div>
+
+  <div class="progress-bar-wrap">
+    <div class="progress-steps" id="progressSteps">
+      <div class="step" data-s="CONNECTING"><div class="step-dot"></div>Konek SSH</div>
+      <div class="step-line" data-line="1"></div>
+      <div class="step" data-s="DOWNLOADING"><div class="step-dot"></div>Download ISO</div>
+      <div class="step-line" data-line="2"></div>
+      <div class="step" data-s="INSTALLING"><div class="step-dot"></div>Install Windows</div>
+      <div class="step-line" data-line="3"></div>
+      <div class="step" data-s="REBOOTING"><div class="step-dot"></div>Reboot</div>
+      <div class="step-line" data-line="4"></div>
+      <div class="step" data-s="DONE"><div class="step-dot"></div>Selesai ✅</div>
+    </div>
+  </div>
+
+  <div class="console-wrap">
+    <div class="console-label">
+      <span>LIVE TERMINAL OUTPUT</span>
+      <span id="logCount">0 events</span>
+    </div>
+    <div class="console-box" id="consoleBox">
+      <div id="logContainer"></div>
+      <span class="cursor blink" id="cursor"></span>
+    </div>
+
+    <div class="rdp-info" id="rdpInfo">
+      <h3>✅ Detail Akses RDP Windows:</h3>
+      <div class="rdp-row">
+        <span class="rdp-key">IP Address</span>
+        <span class="rdp-val"><span id="rdpValIp">-</span> <button class="copy-btn" onclick="copyField('rdpValIp', this)">Copy</button></span>
+      </div>
+      <div class="rdp-row">
+        <span class="rdp-key">Port RDP</span>
+        <span class="rdp-val"><span id="rdpValPort">3389</span> <button class="copy-btn" onclick="copyField('rdpValPort', this)">Copy</button></span>
+      </div>
+      <div class="rdp-row">
+        <span class="rdp-key">Username</span>
+        <span class="rdp-val"><span id="rdpValUser">Administrator</span> <button class="copy-btn" onclick="copyField('rdpValUser', this)">Copy</button></span>
+      </div>
+      <div class="rdp-row">
+        <span class="rdp-key">Password</span>
+        <span class="rdp-val"><span id="rdpValPass">Admin123</span> <button class="copy-btn" onclick="copyField('rdpValPass', this)">Copy</button></span>
+      </div>
+      <div class="rdp-row" style="margin-top:8px; border:none;">
+        <span style="color:#fbbf24; font-size:12px;">⚠️ Catatan: Setelah Windows reboot pertama kali, tunggu 10-25 menit untuk proses Sysprep OOBE selesai sebelum RDP dapat terhubung.</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="bottom-bar">
+    <div>
+      <span class="live-dot" id="liveDot"></span>
+      <span id="liveText">Live — Terhubung ke VPS</span>
+    </div>
+    <div>
+      <a href="/" style="color:#60a5fa; text-decoration:none; font-weight:600;">← Kembali ke Dashboard</a>
+    </div>
+  </div>
+
+  <script>
+    const jobId = window.location.pathname.split('/').pop();
+    const STATUS_ORDER = ["CONNECTING", "DOWNLOADING", "INSTALLING", "REBOOTING", "DONE"];
+    const STATUS_LABELS = {
+      CONNECTING: ["🔌 Menghubungkan SSH...", "#f59e0b"],
+      DOWNLOADING: ["⬇️ Downloading ISO & Engine...", "#3b82f6"],
+      INSTALLING: ["⚙️ Installing Windows...", "#8b5cf6"],
+      REBOOTING: ["🔄 Rebooting to Windows...", "#f97316"],
+      DONE: ["✅ Selesai!", "#10b981"],
+      ERROR: ["❌ Terjadi Kesalahan", "#ef4444"],
+    };
+
+    let logCount = 0;
+    let currentStatus = "CONNECTING";
+    let startTimestamp = Date.now();
+
+    function formatClock(d) {
+      return d.toLocaleTimeString('id-ID', { hour12: false });
+    }
+
+    function appendLog(time, message, type = 'info') {
+      const box = document.getElementById("logContainer");
+      const line = document.createElement("div");
+      line.className = "log-line";
+      line.innerHTML = `<span class="log-time">${time}</span><span class="log-msg ${type}">${escapeHtml(message)}</span>`;
+      box.appendChild(line);
+      logCount++;
+      document.getElementById("logCount").textContent = logCount + " events";
+      const cb = document.getElementById("consoleBox");
+      cb.scrollTop = cb.scrollHeight;
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    function updateStatus(status) {
+      currentStatus = status;
+      const [label, color] = STATUS_LABELS[status] || ["⏳ Memproses...", "#64748b"];
+      const badge = document.getElementById("statusBadge");
+      badge.textContent = label;
+      badge.style.background = color + "22";
+      badge.style.color = color;
+      badge.style.borderColor = color + "55";
+
+      const idx = STATUS_ORDER.indexOf(status);
+      document.querySelectorAll(".step").forEach((el, i) => {
+        el.classList.remove("active", "done");
+        if (i < idx) el.classList.add("done");
+        else if (i === idx) el.classList.add("active");
+      });
+      document.querySelectorAll(".step-line").forEach((el, i) => {
+        el.classList.toggle("done", i < idx);
+      });
+
+      if (status === "REBOOTING" || status === "DONE") {
+        document.getElementById("rdpInfo").classList.add("show");
+      }
+
+      if (status === "DONE") {
+        document.getElementById("cursor").classList.add("hidden");
+        document.getElementById("liveDot").classList.add("off");
+        document.getElementById("liveText").textContent = "Install Selesai!";
+      }
+    }
+
+    function updateElapsed() {
+      const sec = Math.floor((Date.now() - startTimestamp) / 1000);
+      const m = Math.floor(sec / 60), s = sec % 60;
+      document.getElementById("elapsed").textContent = m + "m " + s + "s";
+    }
+
+    function copyField(elementId, btn) {
+      const text = document.getElementById(elementId).innerText;
+      navigator.clipboard.writeText(text).then(() => {
+        const oldText = btn.innerText;
+        btn.innerText = 'Copied!';
+        setTimeout(() => btn.innerText = oldText, 2000);
+      });
+    }
+
+    // Dual-Mode Connection: Polling (Vercel Serverless) & SSE (Express Server)
+    const sessionRaw = sessionStorage.getItem('rdp_session');
+    let sessionData = null;
+    if (sessionRaw) {
+      try { sessionData = JSON.parse(sessionRaw); } catch (e) {}
+    }
+
+    // Populate UI with session data if available
+    if (sessionData) {
+      document.getElementById('headerSub').textContent = `${sessionData.ip} — ${sessionData.osName}`;
+      document.getElementById('infoIp').textContent = sessionData.ip;
+      document.getElementById('infoOs').textContent = sessionData.osName;
+      document.getElementById('rdpValIp').textContent = sessionData.ip;
+      document.getElementById('rdpValPort').textContent = sessionData.rdpPort;
+      document.getElementById('rdpValUser').textContent = sessionData.rdpUser;
+      document.getElementById('rdpValPass').textContent = sessionData.rdpPassword;
+      startTimestamp = sessionData.startTime || Date.now();
+      document.getElementById('infoStartTime').textContent = formatClock(new Date(startTimestamp));
+    }
+
+    // Vercel Serverless Polling Engine
+    let pollInterval = null;
+    let renderedLogs = new Set();
+
+    async function pollVercel() {
+      if (!sessionData) return;
+      try {
+        const res = await fetch('/api/poll', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ip: sessionData.ip,
+            sshPort: sessionData.sshPort,
+            sshUser: sessionData.sshUser,
+            sshPassword: sessionData.sshPassword,
+            rdpPort: sessionData.rdpPort
+          })
+        });
+
+        if (!res.ok) throw new Error('Poll error');
+        const data = await res.json();
+
+        if (data.status) {
+          updateStatus(data.status);
+        }
+
+        if (data.logs && Array.isArray(data.logs)) {
+          data.logs.forEach(item => {
+            const hash = typeof item === 'string' ? item : item.text;
+            if (!renderedLogs.has(hash)) {
+              renderedLogs.add(hash);
+              const text = typeof item === 'string' ? item : item.text;
+              const type = typeof item === 'object' && item.type ? item.type : 'info';
+              appendLog(formatClock(new Date()), text, type);
+            }
+          });
+        }
+
+        if (data.status === 'DONE') {
+          clearInterval(pollInterval);
+          pollInterval = null;
+          appendLog(formatClock(new Date()), '🎉 Windows RDP siap digunakan! Port 3389 berhasil terhubung!', 'success');
+        }
+      } catch (err) {
+        document.getElementById("liveDot").classList.add("off");
+        document.getElementById("liveText").textContent = "Mencoba polling kembali...";
+      }
+    }
+
+    // Check if running on Express with valid Job ID or Vercel
+    const isJobUUID = jobId && jobId.length >= 10 && !jobId.includes('.html');
+
+    if (isJobUUID) {
+      // Running on Express Server (SSE Mode)
+      async function loadJob() {
+        try {
+          const res = await fetch(`/api/job/${jobId}`);
+          if (!res.ok) throw new Error('Job tidak ditemukan');
+          const data = await res.json();
+
+          document.getElementById('headerSub').textContent = `${data.ip} — ${data.osName}`;
+          document.getElementById('infoIp').textContent = data.ip;
+          document.getElementById('infoOs').textContent = data.osName;
+          document.getElementById('rdpValIp').textContent = data.ip;
+          document.getElementById('rdpValPort').textContent = data.rdpPort;
+          document.getElementById('rdpValUser').textContent = data.rdpUser;
+          document.getElementById('rdpValPass').textContent = data.rdpPassword;
+
+          startTimestamp = data.startTime || Date.now();
+          document.getElementById('infoStartTime').textContent = formatClock(new Date(startTimestamp));
+          updateStatus(data.status);
+        } catch (err) {
+          console.error(err);
+        }
+      }
+
+      loadJob();
+      setInterval(updateElapsed, 1000);
+
+      const evtSource = new EventSource(`/console/stream/${jobId}`);
+      evtSource.onmessage = (e) => {
+        try {
+          const data = JSON.parse(e.data);
+          if (data.type === "status") {
+            updateStatus(data.status);
+          } else if (data.type === "log") {
+            appendLog(data.time, data.message, data.type);
+          }
+        } catch (err) {
+          console.error(err);
+        }
+      };
+
+      evtSource.onerror = () => {
+        document.getElementById("liveDot").classList.add("off");
+        document.getElementById("liveText").textContent = "Terputus — mencoba menyambung kembali...";
+      };
+
+      evtSource.onopen = () => {
+        document.getElementById("liveDot").classList.remove("off");
+        document.getElementById("liveText").textContent = "Live — Terhubung ke VPS";
+      };
+    } else {
+      // Running on Vercel Serverless (Polling Mode)
+      setInterval(updateElapsed, 1000);
+      appendLog(formatClock(new Date()), '🔌 Menghubungi serverless edge & memantau VPS...', 'system');
+      pollVercel();
+      pollInterval = setInterval(pollVercel, 2500);
+    }
+  </script>
+</body>
+</html>
