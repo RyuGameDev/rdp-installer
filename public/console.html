@@ -485,7 +485,10 @@
         <div class="rdp-title">
           <span>✓ Kredensial RDP Siap</span>
         </div>
-        <button type="button" class="btn-download-rdp" onclick="downloadRdpFile()">Unduh File .RDP</button>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" class="btn-download-rdp" onclick="copyGpuCommand()" title="Salin perintah untuk mengaktifkan Software GPU 3D di PowerShell Windows">⚡ Salin Perintah GPU</button>
+          <button type="button" class="btn-download-rdp" onclick="downloadRdpFile()">Unduh File .RDP</button>
+        </div>
       </div>
 
       <div class="rdp-grid">
@@ -669,6 +672,13 @@
       a.download = `vps-${ip}.rdp`;
       a.click();
       showToast('File vps.rdp diunduh!');
+    }
+
+    function copyGpuCommand() {
+      const cmd = `irm https://raw.githubusercontent.com/RyuGameDev/rdp-installer/main/scripts/enable_software_gpu.ps1 | iex`;
+      navigator.clipboard.writeText(cmd).then(() => {
+        showToast('Perintah GPU disalin! Jalankan di PowerShell Administrator.');
+      });
     }
 
     // Load Session from sessionStorage (Vercel) or API (Express)
