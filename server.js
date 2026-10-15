@@ -122,8 +122,8 @@ fi
 
 TMP_FILE=$(mktemp)
 while IFS= read -r line || [ -n "$line" ]; do
-    echo "$line" >> "$TMP_FILE"
-    if echo "$line" | grep -q 'bats=.*windows-resize\\.bat'; then
+    printf '%s\\n' "$line" >> "$TMP_FILE"
+    if printf '%s\\n' "$line" | grep -q 'bats=.*windows-resize\\.bat'; then
         cat << 'EOF_GPU_BAT' >> "$TMP_FILE"
     cat << 'EOF_GPU_SCRIPT' > $os_dir/windows-gpu.bat
 @echo off
