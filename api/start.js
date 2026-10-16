@@ -1,3 +1,4 @@
+const { buildGpuPatchSnippet } = require('../lib/gpu-setup');
 const { Client } = require('ssh2');
 
 const OS_MAP = {
@@ -47,41 +48,7 @@ module.exports = async function handler(req, res) {
   const targetFallback = osData.fallback;
   const gpuActive = enableGpu === true || enableGpu === 'true' || enableGpu === 1 || enableGpu === '1' || enableGpu === undefined;
 
-  let gpuPatchSnippet = '';
-  if (gpuActive) {
-    gpuPatchSnippet = `
-echo "[*] Mengaktifkan Software GPU 3D Auto-Setup (Mesa3D / LLVMpipe)..."
-cat << 'EOF_GPU_PATCH' > /tmp/patch_trans.sh
-#!/bin/sh
-TRANS_FILE="$1"
-[ -f "$TRANS_FILE" ] || exit 0
-if grep -q 'windows-gpu.bat' "$TRANS_FILE"; then
-  exit 0
-fi
-
-TMP_FILE=$(mktemp)
-while IFS= read -r line || [ -n "$line" ]; do
-    printf '%s\\n' "$line" >> "$TMP_FILE"
-    if printf '%s\\n' "$line" | grep -q 'bats=.*windows-resize\\.bat'; then
-        cat << 'EOF_GPU_BAT' >> "$TMP_FILE"
-    cat << 'EOF_GPU_SCRIPT' > $os_dir/windows-gpu.bat
-@echo off
-powershell -ExecutionPolicy Bypass -NoLogo -NoProfile -NonInteractive -Command "irm https://raw.githubusercontent.com/RyuGameDev/rdp-installer/main/scripts/enable_software_gpu.ps1 | iex" > C:\\gpu_install.log 2>&1
-del "%~f0"
-EOF_GPU_SCRIPT
-    unix2dos $os_dir/windows-gpu.bat
-    bats="$bats windows-gpu.bat"
-EOF_GPU_BAT
-    fi
-done < "$TRANS_FILE"
-mv "$TMP_FILE" "$TRANS_FILE"
-EOF_GPU_PATCH
-chmod +x /tmp/patch_trans.sh
-
-sed -i 's|chmod a+x \\$initrd_dir/trans.sh|[ -f /tmp/patch_trans.sh ] \\&\\& /tmp/patch_trans.sh \\$initrd_dir/trans.sh; chmod a+x \\$initrd_dir/trans.sh|' reinstall.sh
-echo "[✓] Patch Software GPU berhasil disuntikkan ke installer"
-`;
-  }
+  const gpuPatchSnippet = gpuActive ? buildGpuPatchSnippet() : '';
 
   // Background script to deploy on remote VPS
   const runnerScript = `#!/usr/bin/env bash
@@ -99,7 +66,7 @@ echo "Password   : ${rdpPassword}"
 echo "RDP Port   : ${rdpPort}"
 echo "SSH Port   : ${sshPort}"
 echo "IP VPS     : ${ip}"
-echo "Auto GPU   : ${gpuActive ? 'Aktif (Mesa3D LLVMpipe)' : 'Nonaktif'}"
+echo "Auto GPU   : ${gpuActive ? 'Aktif (Chrome ANGLE/WARP)' : 'Nonaktif'}"
 echo "====================================="
 echo "WARNING: Semua data di VPS akan TERHAPUS!"
 echo "[*] Menginstall dependencies..."

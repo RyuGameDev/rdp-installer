@@ -168,7 +168,6 @@ module.exports = async function handler(req, res) {
         { text: '🔄 VPS berhasil masuk ke Alpine Netboot RAM Engine.', type: 'system' },
         { text: '💾 Partisi disk utama sedang diformat & disiapkan di dalam memori RAM...', type: 'info' },
         { text: '⬇️ Mengunduh ISO Windows resmi & menyuntikkan driver VirtIO...', type: 'info' },
-        { text: '⚡ Akselerasi Software GPU (Mesa3D LLVMpipe) disuntikkan ke first boot.', type: 'success' },
         { text: '⏳ Menunggu instalasi Windows selesai (biasanya 10–20 menit). Jangan restart paksa VPS!', type: 'warn' }
       ]
     });

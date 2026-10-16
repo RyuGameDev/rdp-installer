@@ -43,7 +43,9 @@ rdp installer/
 │   ├── index.html                # Form launcher dashboard
 │   └── console.html              # Live streaming terminal console
 └── scripts/
-    └── windows_installer.sh      # Bash script installer untuk VPS
+    ├── windows_installer.sh      # Bash script installer untuk VPS
+    ├── prepare_gpu.sh            # Hook startup Windows, dipakai semua backend
+    └── enable_software_gpu.ps1   # Setup Chrome ANGLE / D3D11 WARP
 ```
 
 ---
@@ -56,3 +58,17 @@ rdp installer/
 * `[5]` Windows Server 2022 Datacenter
 * `[6]` Windows Server 2025 Datacenter
 * `[7]` Custom Windows ISO (Direct URL)
+
+## Chrome ANGLE / D3D11 WARP
+
+Opsi `--gpu` / **Siapkan Chrome ANGLE / WARP** menambahkan setup Chrome pada startup Windows, setelah skrip jaringan. File PowerShell disertakan langsung dalam installer; Windows tidak mengunduh skrip dari repositori GitHub privat. Untuk mode CLI, salin seluruh folder `scripts`, bukan hanya `windows_installer.sh`.
+
+Setup memasang Chrome dari MSI resmi Google bila belum tersedia atau terlalu lama, memeriksa tanda tangan installer, kemudian membuat shortcut **Google Chrome (ANGLE WARP)** di desktop dan Start Menu semua pengguna. Shortcut memakai `--use-gl=angle --use-angle=d3d11-warp` dengan profil khusus di `%LOCALAPPDATA%\RdpInstaller\Chrome-WARP`, supaya Chrome yang sudah berjalan tidak mengabaikan parameter renderer. Profil Chrome biasa tetap terpisah.
+
+Setelah login RDP, buka shortcut tersebut dan kunjungi `chrome://gpu`. Periksa `Display type: ANGLE_D3D11_WARP` dan `GL_RENDERER` berisi `Microsoft Basic Render Driver`. Keberhasilan konfigurasi atau port RDP terbuka belum membuktikan renderer aktif. WARP menggunakan CPU, berlaku untuk Chrome yang dibuka melalui shortcut ini, dan tidak menjamin dukungan game/aplikasi lain.
+
+Log tersedia di `C:\gpu_install.log` dan `%ProgramData%\RdpInstaller\chrome-warp-setup.log`. Kegagalan unduh atau instalasi dicatat sebagai kegagalan; setup tidak menghapus antivirus, memasang pengecualian, mengganti DLL grafis sistem, atau me-restart Windows. Jika setup gagal, perbaiki penyebab pada log lalu jalankan ulang file `C:\enable_software_gpu.ps1` sebagai Administrator sesuai kebijakan PowerShell mesin tersebut.
+
+Untuk Windows yang sudah terpasang, tombol **Unduh Setup Chrome WARP** menyediakan file yang sama melalui `/api/gpu-script` agar dapat diperiksa sebelum dijalankan di VPS. Mengubah atau mem-push installer tidak otomatis mengubah VPS yang sudah terpasang.
+
+Referensi: [switch ANGLE Chromium](https://chromium.googlesource.com/chromium/src/+/main/ui/gl/gl_switches.cc), [perbaikan pemilihan WARP](https://chromium.googlesource.com/chromium/src/+/cb1b55a689b912032d11b6c4b20fa29c6db38b2d), [Microsoft WARP](https://learn.microsoft.com/en-us/windows/win32/direct3darticles/directx-warp).

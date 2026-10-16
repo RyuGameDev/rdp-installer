@@ -3,7 +3,8 @@
   "cleanUrls": true,
   "functions": {
     "api/*.js": {
-      "maxDuration": 15
+      "maxDuration": 15,
+      "includeFiles": "scripts/{enable_software_gpu.ps1,prepare_gpu.sh}"
     }
   },
   "rewrites": [

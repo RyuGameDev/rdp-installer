@@ -893,7 +893,7 @@
       <section class="card">
         <div class="card-title">
           <span class="num">4</span>
-          <span>Akselerasi Grafis (Software GPU)</span>
+          <span>Grafis Chrome (CPU)</span>
         </div>
 
         <label class="gpu-toggle-card">
@@ -905,11 +905,11 @@
           </div>
           <div class="gpu-toggle-info">
             <div class="gpu-title">
-              <span>Pasang Software GPU 3D Acceleration</span>
-              <span class="gpu-badge">Mesa3D LLVMpipe</span>
+              <span>Siapkan Chrome ANGLE / WARP</span>
+              <span class="gpu-badge">D3D11 WARP</span>
             </div>
             <div class="gpu-desc">
-              Otomatis emulasi DirectX & OpenGL via CPU saat first boot Windows. Memungkinkan game (Roblox, Minecraft, Growtopia) & emulator berjalan di VPS tanpa kartu grafis fisik.
+              Memasang Chrome bila diperlukan dan membuat shortcut Google Chrome (ANGLE WARP). WebGL dirender melalui CPU dengan profil Chrome khusus; cek hasilnya di chrome://gpu.
             </div>
           </div>
         </label>
@@ -950,7 +950,7 @@
         <div class="summary-line"><span>OS:</span><strong id="sumOs">-</strong></div>
         <div class="summary-line"><span>RDP User:</span><strong id="sumUser">-</strong></div>
         <div class="summary-line"><span>RDP Port:</span><strong id="sumPort">-</strong></div>
-        <div class="summary-line"><span>Software GPU:</span><strong id="sumGpu">Aktif</strong></div>
+        <div class="summary-line"><span>Chrome WARP:</span><strong id="sumGpu">Aktif</strong></div>
       </div>
 
       <div class="modal-actions">
@@ -1069,7 +1069,7 @@
       document.getElementById('sumOs').textContent = osName;
       document.getElementById('sumUser').textContent = rdpUser;
       document.getElementById('sumPort').textContent = rdpPort;
-      document.getElementById('sumGpu').textContent = isGpu ? 'Aktif (Mesa3D)' : 'Nonaktif';
+      document.getElementById('sumGpu').textContent = isGpu ? 'Aktif (ANGLE/WARP)' : 'Nonaktif';
 
       document.getElementById('confirmModal').classList.add('open');
     }

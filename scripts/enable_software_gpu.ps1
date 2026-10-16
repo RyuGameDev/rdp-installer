@@ -1,95 +1,132 @@
-param (
-    [switch]$Unattended
-)
+param([switch]$Unattended)
 
-# ==============================================================================
-# SCRIPT AKTIVASI SOFTWARE GPU & 3D ACCELERATION UNTUK WINDOWS VPS (NON-GPU)
-# Menggunakan Mesa3D (LLVMpipe CPU Rasterizer) + RemoteFX Registry Tweaks
-# Jalankan di PowerShell (Run as Administrator) di dalam Windows VPS Anda
-# ==============================================================================
+# Chrome ANGLE / D3D11 WARP configuration for Windows VPS.
+# WARP is built into Windows. This script does not replace system graphics DLLs.
+# Reference: https://chromium.googlesource.com/chromium/src/+/main/ui/gl/gl_switches.cc
 
-Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host "   AKTIVASI SOFTWARE GPU & 3D ENGINE (MESA3D / LLVMPIPE)   " -ForegroundColor Green
-Write-Host "==========================================================" -ForegroundColor Cyan
-
-# 1. Konfigurasi Registry untuk Membuka Kunci Akselerasi Grafis di RDP
-Write-Host "`n[*] Menerapkan Registry Tweaks Remote Desktop & D3D..." -ForegroundColor Yellow
-
-$tsPath = "HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services"
-if (!(Test-Path $tsPath)) {
-    New-Item -Path $tsPath -Force | Out-Null
-}
-
-# Paksa RDP merender grafis hardware & shader via CPU rasterizer
-Set-ItemProperty -Path $tsPath -Name "bEnumerateHWFirst" -Value 1 -Type DWord
-Set-ItemProperty -Path $tsPath -Name "fEnableShader2" -Value 1 -Type DWord
-Set-ItemProperty -Path $tsPath -Name "fEnableShader3" -Value 1 -Type DWord
-Set-ItemProperty -Path $tsPath -Name "fEnableRemoteFXAdvancedRemoteFX" -Value 1 -Type DWord
-Set-ItemProperty -Path $tsPath -Name "SelectNetworkDetect" -Value 1 -Type DWord
-
-$wsPath = "HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations"
-if (Test-Path $wsPath) {
-    # 60 FPS RDP smooth frame interval (15 ms)
-    Set-ItemProperty -Path $wsPath -Name "DWMFRAMEINTERVAL" -Value 15 -Type DWord
-}
-
-Write-Host "[✓] Registry RDP berhasil di-tweak!" -ForegroundColor Green
-
-# 2. Set Environment Variables untuk Mesa LLVMpipe Engine
-Write-Host "`n[*] Mengatur Environment Variable Gallium LLVMpipe..." -ForegroundColor Yellow
-[Environment]::SetEnvironmentVariable("GALLIUM_DRIVER", "llvmpipe", "Machine")
-[Environment]::SetEnvironmentVariable("MESA_GL_VERSION_OVERRIDE", "4.6", "Machine")
-[Environment]::SetEnvironmentVariable("MESA_GLSL_VERSION_OVERRIDE", "460", "Machine")
-[Environment]::SetEnvironmentVariable("MESA_D3D12_DEFAULT_ADAPTER", "llvmpipe", "Machine")
-[Environment]::SetEnvironmentVariable("LIBGL_ALWAYS_SOFTWARE", "1", "Machine")
-
-Write-Host "[✓] Environment Variable Mesa3D aktif (OpenGL 4.6 & Direct3D LLVMpipe)!" -ForegroundColor Green
-
-# 3. Download & Pasang Mesa3D Software OpenGL/D3D Libraries jika tersedia
-Write-Host "`n[*] Mengecek paket library Mesa3D Software Rasterizer..." -ForegroundColor Yellow
-
-$tempDir = "$env:TEMP\mesa_gpu"
-if (!(Test-Path $tempDir)) { New-Item -ItemType Directory -Path $tempDir -Force | Out-Null }
-$tempArchive = "$tempDir\mesa3d.7z"
-$destSys32 = "$env:SystemRoot\System32"
-
-try {
-    # Download Mesa3D release package jika online
-    $mesaUrl = "https://github.com/pal1000/mesa-dist-win/releases/download/23.1.9/mesa3d-23.1.9-release-msvc.7z"
-    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    
-    if (Get-Command tar.exe -ErrorAction SilentlyContinue) {
-        Invoke-WebRequest -Uri $mesaUrl -OutFile $tempArchive -UseBasicParsing -TimeoutSec 45 -ErrorAction Stop
-        tar.exe -xf $tempArchive -C $tempDir
-        if (Test-Path "$tempDir\x64\opengl32.dll") {
-            Copy-Item -Path "$tempDir\x64\opengl32.dll" -Destination $destSys32 -Force -ErrorAction SilentlyContinue
-            if (Test-Path "$tempDir\x64\libgallium_wgl.dll") {
-                Copy-Item -Path "$tempDir\x64\libgallium_wgl.dll" -Destination $destSys32 -Force -ErrorAction SilentlyContinue
-            }
-            Write-Host "[✓] Library Mesa3D (opengl32.dll & gallium) terpasang di System32!" -ForegroundColor Green
+function Get-ChromeExecutable {
+    foreach ($directory in @($env:ProgramW6432, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA)) {
+        if ($directory) {
+            $candidate = Join-Path $directory 'Google\Chrome\Application\chrome.exe'
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
         }
     }
-} catch {
-    Write-Host "[*] Menggunakan built-in Windows WARP D3D Rasterizer & Gallium env defaults." -ForegroundColor Yellow
+    return $null
 }
 
-# 4. Ringkasan & Exit
-Write-Host "`n==========================================================" -ForegroundColor Cyan
-Write-Host "   AKSELERASI SOFTWARE GPU SELESAI DIAKTIFKAN!            " -ForegroundColor Green
-Write-Host "==========================================================" -ForegroundColor Cyan
+function Install-ChromeBrowser {
+    param([string]$InstallDirectory)
 
-if ($Unattended -or !$Host.UI -or ![Environment]::UserInteractive) {
-    Write-Host "[✓] Selesai di latar belakang (Mode Unattended)." -ForegroundColor Green
-} else {
-    Write-Host "Silakan RESTART Windows VPS Anda agar semua registry"
-    Write-Host "dan driver software GPU termuat sempurna."
-    Write-Host "`nRestart sekarang? (Y/N): " -NoNewline -ForegroundColor Yellow
+    if (-not [Environment]::Is64BitOperatingSystem) {
+        throw 'Setup Chrome WARP ini memerlukan Windows x64.'
+    }
+    $installer = Join-Path $InstallDirectory 'googlechromestandaloneenterprise64.msi'
+    $msiLog = Join-Path $InstallDirectory 'chrome-msi.log'
+    $downloadUrl = 'https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi'
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     try {
-        $ans = Read-Host
-        if ($ans -eq 'Y' -or $ans -eq 'y') {
-            Restart-Computer -Force
+        for ($attempt = 1; $attempt -le 3; $attempt++) {
+            try {
+                Invoke-WebRequest -Uri $downloadUrl -OutFile $installer -UseBasicParsing -TimeoutSec 120 -ErrorAction Stop
+                break
+            } catch {
+                if ($attempt -eq 3) { throw }
+                Start-Sleep -Seconds 5
+            }
         }
+        $signature = Get-AuthenticodeSignature -LiteralPath $installer
+        if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(?:^|,\s*)O=Google (?:LLC|Inc\.)(?:,|$)') {
+            throw 'Signature installer Chrome tidak valid atau penerbitnya bukan Google.'
+        }
+        $process = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList @(
+            '/i', ('"{0}"' -f $installer), '/qn', '/norestart', '/L*v', ('"{0}"' -f $msiLog)
+        ) -WindowStyle Hidden -Wait -PassThru
+        if ($process.ExitCode -notin @(0, 3010)) {
+            throw "Instalasi Chrome gagal (kode $($process.ExitCode)). Lihat $msiLog"
+        }
+    } finally {
+        if (Test-Path -LiteralPath $installer) { Remove-Item -LiteralPath $installer -Force }
+    }
+}
+
+function Write-ChromeWarpLauncher {
+    param(
+        [string]$ChromePath,
+        [string]$InstallDirectory,
+        [string]$DesktopDirectory,
+        [string]$ProgramsDirectory
+    )
+
+    # A dedicated per-user profile prevents an already running default Chrome
+    # process from swallowing the requested ANGLE command-line switches.
+    $launcher = Join-Path $InstallDirectory 'Launch-Chrome-WARP.cmd'
+    $launcherContent = @'
+@echo off
+setlocal
+set "CHROME_EXE="
+if exist "%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe" set "CHROME_EXE=%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"
+if exist "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" set "CHROME_EXE=%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
+if exist "%ProgramFiles%\Google\Chrome\Application\chrome.exe" set "CHROME_EXE=%ProgramFiles%\Google\Chrome\Application\chrome.exe"
+if exist "%ProgramW6432%\Google\Chrome\Application\chrome.exe" set "CHROME_EXE=%ProgramW6432%\Google\Chrome\Application\chrome.exe"
+if not defined CHROME_EXE (
+  echo Chrome belum terpasang. Jalankan ulang setup Chrome WARP sebagai Administrator.
+  pause
+  exit /b 1
+)
+start "" "%CHROME_EXE%" --use-gl=angle --use-angle=d3d11-warp --user-data-dir="%LOCALAPPDATA%\RdpInstaller\Chrome-WARP" %*
+'@
+    Set-Content -LiteralPath $launcher -Value ($launcherContent -replace '\r?\n', "`r`n") -Encoding ASCII
+    $shell = New-Object -ComObject WScript.Shell
+    foreach ($directory in @($DesktopDirectory, $ProgramsDirectory)) {
+        New-Item -ItemType Directory -Path $directory -Force | Out-Null
+        $shortcut = $shell.CreateShortcut((Join-Path $directory 'Google Chrome (ANGLE WARP).lnk'))
+        $shortcut.TargetPath = $launcher
+        $shortcut.WorkingDirectory = $InstallDirectory
+        $shortcut.IconLocation = "$ChromePath,0"
+        $shortcut.WindowStyle = 7
+        $shortcut.Description = 'Chrome WebGL melalui ANGLE D3D11 WARP (CPU), dengan profil khusus.'
+        $shortcut.Save()
+    }
+}
+
+function Install-ChromeWarp {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $principal = New-Object Security.Principal.WindowsPrincipal($identity)
+    if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        throw 'Jalankan PowerShell sebagai Administrator.'
+    }
+    $installDirectory = Join-Path $env:ProgramData 'RdpInstaller'
+    New-Item -ItemType Directory -Path $installDirectory -Force | Out-Null
+    Start-Transcript -Path (Join-Path $installDirectory 'chrome-warp-setup.log') -Append | Out-Null
+    try {
+        $chrome = Get-ChromeExecutable
+        # Recent Chrome includes the fix for explicit --use-angle=d3d11-warp.
+        if (-not $chrome -or (Get-Item -LiteralPath $chrome).VersionInfo.FileMajorPart -lt 138) {
+            Write-Host '[*] Memasang/memperbarui Chrome dari Google...'
+            Install-ChromeBrowser -InstallDirectory $installDirectory
+            $chrome = Get-ChromeExecutable
+        }
+        if (-not $chrome -or (Get-Item -LiteralPath $chrome).VersionInfo.FileMajorPart -lt 138) {
+            throw 'Chrome versi yang mendukung konfigurasi ini belum tersedia.'
+        }
+        Write-ChromeWarpLauncher -ChromePath $chrome -InstallDirectory $installDirectory `
+            -DesktopDirectory ([Environment]::GetFolderPath('CommonDesktopDirectory')) `
+            -ProgramsDirectory ([Environment]::GetFolderPath('CommonPrograms'))
+        Write-Host '[OK] Shortcut Google Chrome (ANGLE WARP) tersedia untuk semua pengguna.'
+        Write-Host 'Buka shortcut tersebut, lalu chrome://gpu. Harapkan ANGLE_D3D11_WARP dan Microsoft Basic Render Driver.'
+        Write-Host 'Konfigurasi selesai; renderer perlu diverifikasi dari sesi desktop pengguna. Tidak perlu restart Windows.'
+    } finally {
+        Stop-Transcript | Out-Null
+    }
+}
+
+# Dot-sourcing exposes functions for isolated tests without changing the host.
+if ($MyInvocation.InvocationName -ne '.') {
+    $ErrorActionPreference = 'Stop'
+    try {
+        Install-ChromeWarp
     } catch {
-        # ignore jika stdin tidak interaktif
+        Write-Error "Setup Chrome WARP gagal: $_" -ErrorAction Continue
+        exit 1
     }
 }

@@ -498,7 +498,7 @@
         <div class="step-sep" data-l="2"></div>
         <div class="step-node" data-s="DOWNLOADING_OS"><div class="step-dot"></div><span>3. Unduh ISO di RAM</span></div>
         <div class="step-sep" data-l="3"></div>
-        <div class="step-node" data-s="INSTALLING_OS"><div class="step-dot"></div><span>4. Pasang Windows & GPU</span></div>
+        <div class="step-node" data-s="INSTALLING_OS"><div class="step-dot"></div><span>4. Pasang Windows</span></div>
         <div class="step-sep" data-l="4"></div>
         <div class="step-node" data-s="DONE"><div class="step-dot"></div><span>5. RDP Siap</span></div>
       </div>
@@ -509,7 +509,7 @@
       <div class="notice-icon">💡</div>
       <div class="notice-body">
         <strong>Mengapa VPS langsung me-reboot ke RAM di awal?</strong>
-        <span>Sistem Linux tidak bisa memformat harddisk-nya sendiri saat sedang berjalan. Oleh karena itu, installer sengaja me-reboot VPS ke <em>Alpine Netboot di RAM</em> dalam 20 detik pertama. Di dalam RAM inilah ISO Windows diunduh, harddisk diformat bersih, dan akselerasi GPU disuntikkan.</span>
+        <span>Sistem Linux tidak bisa memformat harddisk-nya sendiri saat sedang berjalan. Oleh karena itu, installer sengaja me-reboot VPS ke <em>Alpine Netboot di RAM</em> dalam 20 detik pertama. Di dalam RAM inilah ISO Windows diunduh, harddisk diformat bersih, dan pengaturan startup Windows disiapkan.</span>
       </div>
     </div>
 
@@ -520,7 +520,7 @@
           <span>✓ Kredensial RDP Siap</span>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          <button type="button" class="btn-download-rdp" onclick="copyGpuCommand()" title="Salin perintah untuk mengaktifkan Software GPU 3D di PowerShell Windows">⚡ Salin Perintah GPU</button>
+          <button type="button" class="btn-download-rdp" onclick="downloadGpuScript()" title="Unduh skrip konfigurasi Chrome ANGLE/WARP untuk diperiksa">⚡ Unduh Setup Chrome WARP</button>
           <button type="button" class="btn-download-rdp" onclick="downloadRdpFile()">Unduh File .RDP</button>
         </div>
       </div>
@@ -594,7 +594,7 @@
       CONNECTING: "1. Siapkan Netboot",
       RAM_BOOT: "2. Masuk RAM Engine",
       DOWNLOADING_OS: "3. Unduh ISO di RAM",
-      INSTALLING_OS: "4. Pasang Windows & GPU",
+      INSTALLING_OS: "4. Pasang Windows",
       DONE: "5. Siap Digunakan",
       ERROR: "Gagal"
     };
@@ -708,11 +708,12 @@
       showToast('File vps.rdp diunduh!');
     }
 
-    function copyGpuCommand() {
-      const cmd = `irm https://raw.githubusercontent.com/RyuGameDev/rdp-installer/main/scripts/enable_software_gpu.ps1 | iex`;
-      navigator.clipboard.writeText(cmd).then(() => {
-        showToast('Perintah GPU disalin! Jalankan di PowerShell Administrator.');
-      });
+    function downloadGpuScript() {
+      const link = document.createElement('a');
+      link.href = '/api/gpu-script';
+      link.download = 'enable_software_gpu.ps1';
+      link.click();
+      showToast('Skrip diunduh. Periksa isinya sebelum menjalankannya di Windows VPS.');
     }
 
     // Load Session from sessionStorage (Vercel) or API (Express)
@@ -723,7 +724,7 @@
     }
 
     if (sessionData) {
-      const gpuLabel = sessionData.enableGpu ? ' • ⚡ Auto GPU' : '';
+      const gpuLabel = sessionData.enableGpu ? ' • ⚡ Chrome WARP' : '';
       document.getElementById('headerSub').textContent = `${sessionData.ip} — ${sessionData.osName}${gpuLabel}`;
       document.getElementById('infoIp').textContent = sessionData.ip;
       document.getElementById('infoOs').textContent = sessionData.osName;
@@ -739,7 +740,7 @@
         note.className = 'rdp-note';
         note.style.borderLeft = '3px solid #10b981';
         note.style.marginTop = '10px';
-        note.innerHTML = '⚡ <strong>Software GPU (Mesa3D LLVMpipe):</strong> Terpasang otomatis. Direct3D & OpenGL diemulasikan via CPU saat first boot.';
+        note.innerHTML = '⚡ <strong>Chrome ANGLE/WARP:</strong> Setup dijadwalkan saat startup Windows. Buka shortcut <strong>Google Chrome (ANGLE WARP)</strong>, lalu periksa <code>chrome://gpu</code>. Profilnya terpisah dari Chrome biasa. Port RDP terbuka belum membuktikan setup Chrome berhasil.';
         document.getElementById('rdpCard').appendChild(note);
       }
     }
