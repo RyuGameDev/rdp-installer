@@ -1,3 +1,4 @@
+const { isEnabled, buildWindowsPolicyPatchSnippet } = require('./lib/windows-policy');
 const { buildGpuPatchSnippet } = require('./lib/gpu-setup');
 const express = require('express');
 const cors = require('cors');
@@ -14,6 +15,7 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(express.static(path.join(__dirname, 'public')));
 app.get('/api/gpu-script', require('./api/gpu-script'));
+app.get('/api/windows-policy-script', require('./api/windows-policy-script'));
 
 // In-memory jobs store
 const jobs = new Map();
@@ -111,6 +113,9 @@ function runInstallProcess(job, sshConfig) {
     const gpuActive = job.enableGpu === true || job.enableGpu === 'true' || job.enableGpu === 1 || job.enableGpu === undefined;
 
     const gpuPatchSnippet = gpuActive ? buildGpuPatchSnippet() : '';
+    const updateDisabled = job.disableWindowsUpdate;
+    const crashRebootDisabled = job.disableCrashReboot;
+    const policyPatchSnippet = buildWindowsPolicyPatchSnippet(job);
 
     // Shell script to execute remotely
     const remoteScript = `
@@ -126,6 +131,8 @@ echo "SSH Port   : ${sshConfig.port}"
 echo "IP VPS     : ${job.ip}"
 echo "Auto GPU   : ${gpuActive ? 'Aktif (Chrome ANGLE/WARP)' : 'Nonaktif'}"
 echo "====================================="
+echo "Update otomatis : ${updateDisabled ? 'Dinonaktifkan' : 'Bawaan Windows'}"
+echo "Restart crash   : ${crashRebootDisabled ? 'Dinonaktifkan' : 'Bawaan Windows'}"
 echo "WARNING: Semua data di VPS akan TERHAPUS!"
 echo "[*] Menginstall dependencies..."
 echo "📦 Installing dependencies..."
@@ -158,6 +165,7 @@ echo "⬇️ Downloading reinstall script..."
 curl -sSL -O https://raw.githubusercontent.com/bin456789/reinstall/main/reinstall.sh || wget -qO reinstall.sh https://raw.githubusercontent.com/bin456789/reinstall/main/reinstall.sh
 chmod +x reinstall.sh
 echo "[✓] reinstall.sh berhasil didownload"
+${policyPatchSnippet}
 ${gpuPatchSnippet}
 DISK_DEV=$(lsblk -dn -o NAME,TYPE | grep -E 'disk' | head -n1 | awk '{print $1}')
 echo "[*] Disk terdeteksi: /dev/$DISK_DEV"
@@ -265,7 +273,7 @@ reboot
 
 // API Routes
 app.post('/api/install', (req, res) => {
-  const { ip, sshPort = 22, sshUser = 'root', sshPassword, sshKey, os = '1', customIso = '', rdpUser = 'Ryudev', rdpPassword = 'Ryudevpro', rdpPort = 3389, enableGpu = true } = req.body;
+  const { ip, sshPort = 22, sshUser = 'root', sshPassword, sshKey, os = '1', customIso = '', rdpUser = 'Ryudev', rdpPassword = 'Ryudevpro', rdpPort = 3389, enableGpu = true, disableWindowsUpdate = false, disableCrashReboot = false } = req.body;
 
   if (!ip || (!sshPassword && !sshKey)) {
     return res.status(400).json({ success: false, message: 'IP VPS dan Kredensial SSH (Password atau Private Key .pem) harus diisi!' });
@@ -284,6 +292,8 @@ app.post('/api/install', (req, res) => {
     rdpPassword: rdpPassword.trim() || 'Ryudevpro',
     rdpPort: rdpPort || 3389,
     enableGpu: enableGpu === true || enableGpu === 'true' || enableGpu === 1 || enableGpu === undefined,
+    disableWindowsUpdate: isEnabled(disableWindowsUpdate),
+    disableCrashReboot: isEnabled(disableCrashReboot),
     status: 'CONNECTING',
     startTime: Date.now(),
     logs: [],
@@ -321,6 +331,8 @@ app.get('/api/job/:id', (req, res) => {
     rdpUser: job.rdpUser,
     rdpPassword: job.rdpPassword,
     rdpPort: job.rdpPort,
+    disableWindowsUpdate: job.disableWindowsUpdate,
+    disableCrashReboot: job.disableCrashReboot,
     startTime: job.startTime,
     elapsedSeconds: Math.floor((Date.now() - job.startTime) / 1000),
     logsCount: job.logs.length,

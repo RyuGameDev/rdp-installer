@@ -7,6 +7,7 @@ const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 const { spawnSync } = require('node:child_process');
 const { buildGpuPatchSnippet, getGpuScript } = require('../lib/gpu-setup');
+const { buildWindowsPolicyPatchSnippet, getWindowsPolicyScript, isEnabled } = require('../lib/windows-policy');
 
 const root = path.resolve(__dirname, '..');
 const shell = process.env.TEST_SH || (process.platform === 'win32' ? 'C:/Program Files/Git/usr/bin/dash.exe' : '/bin/sh');
@@ -61,7 +62,7 @@ test('web payload survives both shell layers; network setup precedes WARP; rerun
   assert.equal(fs.readFileSync(path.join(dir, 'windows drive/enable_software_gpu.ps1'), 'utf8'), getGpuScript() + '\n\n');
   const bat = fs.readFileSync(path.join(dir, 'windows drive/windows-gpu.bat'), 'utf8');
   assert.match(bat, /-File "%~dp0enable_software_gpu.ps1" -Unattended/);
-  assert.match(bat, /if not "%gpu_exit%"=="0" exit \/b %gpu_exit%/);
+  assert.match(bat, /if not "%setup_exit%"=="0" exit \/b %setup_exit%/);
   assert.doesNotMatch(bat, /https?:|\biex\b|ExecutionPolicy Bypass/);
 });
 
@@ -120,17 +121,20 @@ function loadApi(captured) {
   return module.exports;
 }
 
-for (const enabled of [false, true]) {
-  test('Vercel start emits a complete installer with WARP ' + (enabled ? 'on' : 'off'), async t => {
+for (const enabled of [false, true]) for (const updates of [false, true]) for (const crash of [false, true]) {
+  test(`Vercel options: WARP=${enabled}, update=${updates}, crash=${crash}`, async t => {
     const captured = [];
     let response;
     const res = { setHeader() {}, status(code) { assert.equal(code, 200); return this; }, json(data) { response = data; } };
-    await loadApi(captured)({ method: 'POST', body: { ip: '192.0.2.10', sshPassword: 'test-only', enableGpu: enabled } }, res);
+    await loadApi(captured)({ method: 'POST', body: { ip: '192.0.2.10', sshPassword: 'test-only', enableGpu: enabled, disableWindowsUpdate: updates, disableCrashReboot: crash } }, res);
     assert.equal(response.success, true);
     assert.equal(response.data.enableGpu, enabled);
+    assert.equal(response.data.disableWindowsUpdate, updates);
+    assert.equal(response.data.disableCrashReboot, crash);
     const encoded = captured[0].match(/^echo "([A-Za-z0-9+/=]+)"/)[1];
     const runner = Buffer.from(encoded, 'base64').toString('utf8');
-    assert.equal(runner.includes('RDP_CHROME_WARP_PAYLOAD'), enabled);
+    assert.equal(runner.includes('Chrome ANGLE / D3D11 WARP configuration'), enabled);
+    assert.equal(runner.includes('function Set-RdpWindowsPolicy'), updates || crash);
     assert.doesNotMatch(runner, /raw\.githubusercontent\.com\/RyuGameDev/);
     const dir = fixture(t, original);
     fs.writeFileSync(path.join(dir, 'runner.sh'), runner);
@@ -139,13 +143,39 @@ for (const enabled of [false, true]) {
 }
 
 test('download endpoint returns the actual source and rejects non-GET requests', () => {
-  const handler = require('../api/gpu-script');
+  for (const [handler, expected] of [[require('../api/gpu-script'), getGpuScript()], [require('../api/windows-policy-script'), getWindowsPolicyScript()]]) {
   for (const method of ['GET', 'POST']) {
     const headers = {};
     let status, body;
     handler({ method }, { setHeader(k,v) { headers[k] = v; }, status(n) { status = n; return this; }, end(s) { body = s; } });
     assert.equal(status, method === 'GET' ? 200 : 405);
-    if (method === 'GET') { assert.equal(body, getGpuScript()); assert.match(headers['Content-Disposition'], /attachment/); }
+    if (method === 'GET') { assert.equal(body, expected); assert.match(headers['Content-Disposition'], /attachment/); }
+  }
+  }
+});
+
+test('form checkboxes start unchecked and submit their actual values to API and session', async () => {
+  const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8').replace(/\r\n/g, '\n');
+  for (const id of ['disableWindowsUpdate', 'disableCrashReboot']) {
+    const input = html.match(new RegExp('<input[^>]+id="' + id + '"[^>]*>'))[0];
+    assert.doesNotMatch(input, /\bchecked\b/);
+  }
+  const submit = html.match(/async function submitInstall\(\) \{[\s\S]*?\n    \}\n  <\/script>/)[0].replace(/\n  <\/script>$/, '');
+  for (const updates of [false, true]) for (const crash of [false, true]) {
+    let request, session;
+    const fields = { ip:'192.0.2.10', sshUser:'root', sshPort:'22', sshPassword:'test-only', os:'1', rdpUser:'test', rdpPassword:'test-only', rdpPort:'3389' };
+    const elements = { btnConfirmSubmit:{}, installForm:{}, enableGpu:{checked:false}, disableWindowsUpdate:{checked:updates}, disableCrashReboot:{checked:crash} };
+    await vm.runInNewContext('(' + submit + ')()', {
+      FormData: class { get(name) { return fields[name] || ''; } },
+      document: { getElementById(id) { return elements[id]; }, querySelector() { return {textContent:'Windows 10 Pro'}; } },
+      currentAuthMethod:'password', sessionStorage:{setItem(key,value) { session=JSON.parse(value); }},
+      window:{location:{}}, fetch:async (url, options) => { request=JSON.parse(options.body); return {status:200,json:async()=>({success:true})}; },
+      alert(message) { throw new Error(message); }
+    });
+    for (const actual of [request, session]) {
+      assert.equal(actual.disableWindowsUpdate, updates);
+      assert.equal(actual.disableCrashReboot, crash);
+    }
   }
 });
 
@@ -169,13 +199,43 @@ test('Express installation uses the shared payload and honors the disabled optio
       return require(name.startsWith('.') ? path.resolve(root, name) : name);
     }
   });
-  for (const enableGpu of [false, true]) {
-    routes.get('/api/install')({ body: { ip: '192.0.2.10', sshPassword: 'test-only', enableGpu } }, { json(data) { assert.equal(data.success, true); } });
+  for (const enableGpu of [false, true]) for (const disableWindowsUpdate of [false, true]) for (const disableCrashReboot of [false, true]) {
+    routes.get('/api/install')({ body: { ip: '192.0.2.10', sshPassword: 'test-only', enableGpu, disableWindowsUpdate, disableCrashReboot } }, { json(data) { assert.equal(data.success, true); } });
     const runner = captured.at(-1);
     assert.equal(runner.includes(buildGpuPatchSnippet()), enableGpu);
+    assert.equal(runner.includes('function Set-RdpWindowsPolicy'), disableWindowsUpdate || disableCrashReboot);
     assert.doesNotMatch(runner, /raw\.githubusercontent\.com\/RyuGameDev/);
   }
 });
+
+test('policy options default to off and accept only explicit true values', () => {
+  for (const value of [undefined, null, false, 'false', 0, '0', '', 'yes']) assert.equal(isEnabled(value), false);
+  for (const value of [true, 'true', 1, '1']) assert.equal(isEnabled(value), true);
+  assert.equal(buildWindowsPolicyPatchSnippet(), '');
+});
+
+for (const [updates, crash] of [[true, false], [false, true], [true, true]]) {
+  test(`policy and Chrome hooks coexist: update=${updates}, crash=${crash}`, t => {
+    const dir = fixture(t, original);
+    const options = { disableWindowsUpdate: updates, disableCrashReboot: crash };
+    fs.writeFileSync(path.join(dir, 'bundle.sh'), buildWindowsPolicyPatchSnippet(options) + buildGpuPatchSnippet());
+    run(dir, 'sh bundle.sh');
+    const reinstall = fs.readFileSync(path.join(dir, 'reinstall.sh'), 'utf8');
+    const hooks = [...reinstall.matchAll(/sh "([^"]+)" "\$initrd_dir\/trans.sh"/g)].map(m => m[1]);
+    assert.equal(hooks.length, 2);
+    for (const hook of hooks) run(dir, 'sh ' + quote(hook) + ' initrd/trans.sh');
+    const trans = fs.readFileSync(path.join(dir, 'initrd/trans.sh'), 'utf8');
+    for (const hook of hooks) run(dir, 'sh ' + quote(hook) + ' initrd/trans.sh');
+    assert.equal(fs.readFileSync(path.join(dir, 'initrd/trans.sh'), 'utf8'), trans);
+    fs.mkdirSync(path.join(dir, 'windows'));
+    const order = run(dir, 'os_dir=' + quote(unixPath(path.join(dir, 'windows'))) + '; export os_dir; . ./initrd/trans.sh; printf "%s" "$bats"');
+    assert.equal(order, 'windows-set-netconf-eth0.bat windows-policy.bat windows-gpu.bat');
+    const bat = fs.readFileSync(path.join(dir, 'windows/windows-policy.bat'), 'utf8');
+    assert.equal(bat.includes('-DisableWindowsUpdate'), updates);
+    assert.equal(bat.includes('-DisableCrashReboot'), crash);
+    assert.equal(fs.readFileSync(path.join(dir, 'windows/configure_windows_policy.ps1'), 'utf8'), getWindowsPolicyScript() + '\n\n');
+  });
+}
 
 test('browser inline scripts compile after replacing the execute button with a download', () => {
   for (const name of ['index', 'console']) {

@@ -1,3 +1,4 @@
+const { isEnabled, buildWindowsPolicyPatchSnippet } = require('../lib/windows-policy');
 const { buildGpuPatchSnippet } = require('../lib/gpu-setup');
 const { Client } = require('ssh2');
 
@@ -36,7 +37,9 @@ module.exports = async function handler(req, res) {
     rdpUser = 'Ryudev',
     rdpPassword = 'Ryudevpro',
     rdpPort = 3389,
-    enableGpu = true
+    enableGpu = true,
+    disableWindowsUpdate = false,
+    disableCrashReboot = false
   } = req.body || {};
 
   if (!ip || (!sshPassword && !sshKey)) {
@@ -49,6 +52,9 @@ module.exports = async function handler(req, res) {
   const gpuActive = enableGpu === true || enableGpu === 'true' || enableGpu === 1 || enableGpu === '1' || enableGpu === undefined;
 
   const gpuPatchSnippet = gpuActive ? buildGpuPatchSnippet() : '';
+  const updateDisabled = isEnabled(disableWindowsUpdate);
+  const crashRebootDisabled = isEnabled(disableCrashReboot);
+  const policyPatchSnippet = buildWindowsPolicyPatchSnippet({ disableWindowsUpdate: updateDisabled, disableCrashReboot: crashRebootDisabled });
 
   // Background script to deploy on remote VPS
   const runnerScript = `#!/usr/bin/env bash
@@ -68,6 +74,8 @@ echo "SSH Port   : ${sshPort}"
 echo "IP VPS     : ${ip}"
 echo "Auto GPU   : ${gpuActive ? 'Aktif (Chrome ANGLE/WARP)' : 'Nonaktif'}"
 echo "====================================="
+echo "Update otomatis : ${updateDisabled ? 'Dinonaktifkan' : 'Bawaan Windows'}"
+echo "Restart crash   : ${crashRebootDisabled ? 'Dinonaktifkan' : 'Bawaan Windows'}"
 echo "WARNING: Semua data di VPS akan TERHAPUS!"
 echo "[*] Menginstall dependencies..."
 echo "📦 Installing dependencies..."
@@ -87,6 +95,7 @@ echo "⬇️ Downloading reinstall script..."
 curl -sSL -O https://raw.githubusercontent.com/bin456789/reinstall/main/reinstall.sh || wget -qO reinstall.sh https://raw.githubusercontent.com/bin456789/reinstall/main/reinstall.sh
 chmod +x reinstall.sh
 echo "[✓] reinstall.sh berhasil didownload"
+${policyPatchSnippet}
 ${gpuPatchSnippet}
 DISK_DEV=\$(lsblk -dn -o NAME,TYPE | grep -E 'disk' | head -n1 | awk '{print \$1}')
 echo "[*] Disk terdeteksi: /dev/\$DISK_DEV"
@@ -196,6 +205,8 @@ reboot
         rdpPassword,
         rdpPort: Number(rdpPort) || 3389,
         enableGpu: gpuActive,
+        disableWindowsUpdate: updateDisabled,
+        disableCrashReboot: crashRebootDisabled,
         startedAt: Date.now()
       }
     });

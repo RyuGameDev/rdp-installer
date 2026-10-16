@@ -37,6 +37,8 @@ TARGET_USER=""
 TARGET_PASS=""
 TARGET_PORT=""
 ENABLE_GPU=""
+DISABLE_WINDOWS_UPDATE=false
+DISABLE_CRASH_REBOOT=false
 AUTO_CONFIRM=false
 
 while [[ "$#" -gt 0 ]]; do
@@ -48,6 +50,8 @@ while [[ "$#" -gt 0 ]]; do
         --port|--rdp-port) TARGET_PORT="$2"; shift ;;
         --gpu|--enable-gpu) ENABLE_GPU=true ;;
         --no-gpu) ENABLE_GPU=false ;;
+        --disable-windows-update) DISABLE_WINDOWS_UPDATE=true ;;
+        --disable-crash-reboot) DISABLE_CRASH_REBOOT=true ;;
         -y|--yes) AUTO_CONFIRM=true ;;
         --help|-h)
             echo "Usage: $0 [options]"
@@ -58,6 +62,8 @@ while [[ "$#" -gt 0 ]]; do
             echo "  --port <port>       Windows RDP Port (Default: 3389)"
             echo "  --gpu               Siapkan Chrome ANGLE / D3D11 WARP"
             echo "  --no-gpu            Jangan konfigurasi Chrome WARP"
+            echo "  --disable-windows-update  Matikan Windows Update otomatis (update manual diperlukan)"
+            echo "  --disable-crash-reboot    Matikan restart setelah BSOD (pemulihan manual)"
             echo "  -y, --yes           Langsung install tanpa prompt konfirmasi"
             exit 0
             ;;
@@ -174,6 +180,8 @@ echo -e "SSH Port   : 22"
 echo -e "IP VPS     : ${BOLD}${YELLOW}$IP_VPS${NC}"
 echo -e "Auto GPU   : ${BOLD}$([ "$ENABLE_GPU" = true ] && echo -e "${GREEN}Aktif (Chrome ANGLE/WARP)${NC}" || echo "Nonaktif")${NC}"
 echo -e "${CYAN}=====================================${NC}"
+echo "Update otomatis : $([ "$DISABLE_WINDOWS_UPDATE" = true ] && echo Dinonaktifkan || echo Bawaan)"
+echo "Restart crash   : $([ "$DISABLE_CRASH_REBOOT" = true ] && echo Dinonaktifkan || echo Bawaan)"
 echo -e "${RED}${BOLD}WARNING: Semua data di VPS akan TERHAPUS & diformat!${NC}"
 
 if [ "$AUTO_CONFIRM" = false ]; then
@@ -185,8 +193,14 @@ if [ "$AUTO_CONFIRM" = false ]; then
 fi
 
 if [ "$ENABLE_GPU" = true ]; then
-    for asset in prepare_gpu.sh enable_software_gpu.ps1; do
+    for asset in prepare_gpu.sh prepare_startup.sh enable_software_gpu.ps1; do
         [ -s "$SCRIPT_DIR/$asset" ] || { echo "[ERROR] File $asset tidak ditemukan. Salin seluruh folder scripts." >&2; exit 1; }
+    done
+fi
+
+if [ "$DISABLE_WINDOWS_UPDATE" = true ] || [ "$DISABLE_CRASH_REBOOT" = true ]; then
+    for asset in prepare_startup.sh configure_windows_policy.ps1; do
+        [ -s "$SCRIPT_DIR/$asset" ] || { echo "[ERROR] File $asset tidak ditemukan." >&2; exit 1; }
     done
 fi
 
@@ -225,6 +239,9 @@ chmod +x reinstall.sh
 echo -e "${GREEN}[✓] reinstall.sh berhasil didownload${NC}"
 
 # Embed the same payload used by the web installers.
+if [ "$DISABLE_WINDOWS_UPDATE" = true ] || [ "$DISABLE_CRASH_REBOOT" = true ]; then
+    sh "$SCRIPT_DIR/prepare_startup.sh" reinstall.sh "$SCRIPT_DIR/configure_windows_policy.ps1" windows-policy "$DISABLE_WINDOWS_UPDATE" "$DISABLE_CRASH_REBOOT"
+fi
 if [ "$ENABLE_GPU" = true ]; then
     sh "$SCRIPT_DIR/prepare_gpu.sh" reinstall.sh "$SCRIPT_DIR/enable_software_gpu.ps1"
 fi

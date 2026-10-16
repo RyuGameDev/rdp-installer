@@ -44,8 +44,10 @@ rdp installer/
 │   └── console.html              # Live streaming terminal console
 └── scripts/
     ├── windows_installer.sh      # Bash script installer untuk VPS
-    ├── prepare_gpu.sh            # Hook startup Windows, dipakai semua backend
-    └── enable_software_gpu.ps1   # Setup Chrome ANGLE / D3D11 WARP
+    ├── prepare_gpu.sh            # Entry point Chrome untuk CLI
+    ├── prepare_startup.sh        # Hook startup bersama untuk semua backend
+    ├── enable_software_gpu.ps1   # Setup Chrome ANGLE / D3D11 WARP
+    └── configure_windows_policy.ps1 # Kebijakan update/restart dan pemulihan
 ```
 
 ---
@@ -72,3 +74,24 @@ Log tersedia di `C:\gpu_install.log` dan `%ProgramData%\RdpInstaller\chrome-warp
 Untuk Windows yang sudah terpasang, tombol **Unduh Setup Chrome WARP** menyediakan file yang sama melalui `/api/gpu-script` agar dapat diperiksa sebelum dijalankan di VPS. Mengubah atau mem-push installer tidak otomatis mengubah VPS yang sudah terpasang.
 
 Referensi: [switch ANGLE Chromium](https://chromium.googlesource.com/chromium/src/+/main/ui/gl/gl_switches.cc), [perbaikan pemilihan WARP](https://chromium.googlesource.com/chromium/src/+/cb1b55a689b912032d11b6c4b20fa29c6db38b2d), [Microsoft WARP](https://learn.microsoft.com/en-us/windows/win32/direct3darticles/directx-warp).
+
+## Pilihan Windows Update dan restart
+
+Dua centang di web bersifat opsional dan **tidak dicentang secara bawaan**. Pilihan ikut tampil di ringkasan konfirmasi dan dikirim ke backend Vercel maupun Express. Padanan CLI:
+
+- `--disable-windows-update`: mengatur `NoAutoUpdate=1` melalui kebijakan Windows sehingga update otomatis baru tidak diunduh/dipasang. Pembaruan keamanan perlu dijalankan manual melalui Windows Update. Layanan Windows Update dan Defender tidak dimatikan.
+- `--disable-crash-reboot`: mengatur `CrashControl\AutoReboot=0`. Jika Windows mengalami BSOD, VPS dapat berhenti di layar error dan tidak bisa diakses melalui RDP sampai direstart manual melalui panel provider.
+
+Pengaturan ini tidak menjamin VPS bebas restart: update yang sudah terpasang/menunggu reboot, perubahan kebijakan oleh domain/MDM, aplikasi, tindakan manual, dan provider tetap dapat memicu restart. Dukungan kebijakan mengikuti edisi Windows; ISO custom yang menghapus komponen kebijakan dapat mengabaikannya.
+
+Payload kebijakan disertakan langsung dan berjalan setelah skrip jaringan, sebelum setup Chrome. File `C:\configure_windows_policy.ps1` mencadangkan nilai yang akan diubah ke `%ProgramData%\RdpInstaller\windows-policy-backup.json`; eksekusi ulang tidak menimpa nilai awal. Log: `C:\windows_policy_install.log` dan `%ProgramData%\RdpInstaller\windows-policy.log`.
+
+Untuk memulihkan pengaturan awal, jalankan file yang sudah diperiksa dari PowerShell Administrator sesuai kebijakan eksekusi mesin:
+
+```powershell
+& C:\configure_windows_policy.ps1 -Restore
+```
+
+Untuk Windows yang sudah terpasang, file yang sama bisa diunduh dari `/api/windows-policy-script`. Jalankan dengan `-DisableWindowsUpdate`, `-DisableCrashReboot`, atau keduanya. Tanpa parameter pilihan, skrip menolak mengubah pengaturan. Push installer tidak otomatis mengubah VPS yang sudah berjalan.
+
+Referensi: [kebijakan Automatic Updates Microsoft](https://learn.microsoft.com/en-us/windows/deployment/update/waas-wu-settings), [opsi pemulihan setelah crash](https://learn.microsoft.com/en-us/troubleshoot/windows-client/performance/configure-system-failure-and-recovery-options).

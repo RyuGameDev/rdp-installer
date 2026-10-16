@@ -521,6 +521,7 @@
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           <button type="button" class="btn-download-rdp" onclick="downloadGpuScript()" title="Unduh skrip konfigurasi Chrome ANGLE/WARP untuk diperiksa">⚡ Unduh Setup Chrome WARP</button>
+          <a class="btn-download-rdp" href="/api/windows-policy-script" download="configure_windows_policy.ps1">Unduh Skrip Update / Restart</a>
           <button type="button" class="btn-download-rdp" onclick="downloadRdpFile()">Unduh File .RDP</button>
         </div>
       </div>
@@ -735,6 +736,15 @@
       startTimestamp = sessionData.startTime || Date.now();
       document.getElementById('infoStart').textContent = formatTime(new Date(startTimestamp));
 
+      if (sessionData.disableWindowsUpdate || sessionData.disableCrashReboot) {
+        const note = document.createElement('div');
+        note.className = 'rdp-note';
+        const selected = [];
+        if (sessionData.disableWindowsUpdate) selected.push('Windows Update otomatis dinonaktifkan; update keamanan perlu dijalankan manual.');
+        if (sessionData.disableCrashReboot) selected.push('Restart setelah crash dinonaktifkan; pemulihan BSOD perlu restart manual.');
+        note.textContent = 'Pengaturan yang diminta saat startup: ' + selected.join(' ') + ' Hasilnya belum diverifikasi melalui RDP.';
+        document.getElementById('rdpCard').appendChild(note);
+      }
       if (sessionData.enableGpu) {
         const note = document.createElement('div');
         note.className = 'rdp-note';

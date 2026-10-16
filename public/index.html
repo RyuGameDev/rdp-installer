@@ -915,6 +915,28 @@
         </label>
       </section>
 
+
+      <section class="card">
+        <div class="card-title"><span class="num">5</span><span>Update &amp; restart Windows</span></div>
+        <label class="gpu-toggle-card">
+          <input type="checkbox" id="disableWindowsUpdate" name="disableWindowsUpdate">
+          <div class="gpu-checkbox"><svg class="check-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg></div>
+          <div class="gpu-toggle-info">
+            <div class="gpu-title"><span>Matikan Windows Update otomatis</span><span class="gpu-badge">Opsional</span></div>
+            <div class="gpu-desc">Mencegah unduhan dan instalasi update otomatis baru. Pembaruan keamanan perlu dijalankan manual. Restart dari update yang sudah terpasang masih mungkin terjadi.</div>
+          </div>
+        </label>
+        <label class="gpu-toggle-card" style="margin-top:12px">
+          <input type="checkbox" id="disableCrashReboot" name="disableCrashReboot">
+          <div class="gpu-checkbox"><svg class="check-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg></div>
+          <div class="gpu-toggle-info">
+            <div class="gpu-title"><span>Matikan restart otomatis setelah crash (BSOD)</span><span class="gpu-badge">Opsional</span></div>
+            <div class="gpu-desc">Jika Windows crash, VPS bisa berhenti di layar error dan RDP terputus sampai direstart manual melalui panel provider.</div>
+          </div>
+        </label>
+        <p class="gpu-desc" style="margin-top:12px">Restart manual, aplikasi lain, dan restart dari provider VPS tetap dapat terjadi.</p>
+      </section>
+
       <!-- Warning Notice -->
       <div class="warning-banner">
         <span class="warning-icon">⚠</span>
@@ -951,6 +973,8 @@
         <div class="summary-line"><span>RDP User:</span><strong id="sumUser">-</strong></div>
         <div class="summary-line"><span>RDP Port:</span><strong id="sumPort">-</strong></div>
         <div class="summary-line"><span>Chrome WARP:</span><strong id="sumGpu">Aktif</strong></div>
+        <div class="summary-line"><span>Update otomatis:</span><strong id="sumUpdates">Bawaan Windows</strong></div>
+        <div class="summary-line"><span>Restart setelah crash:</span><strong id="sumCrash">Bawaan Windows</strong></div>
       </div>
 
       <div class="modal-actions">
@@ -1070,6 +1094,8 @@
       document.getElementById('sumUser').textContent = rdpUser;
       document.getElementById('sumPort').textContent = rdpPort;
       document.getElementById('sumGpu').textContent = isGpu ? 'Aktif (ANGLE/WARP)' : 'Nonaktif';
+      document.getElementById('sumUpdates').textContent = document.getElementById('disableWindowsUpdate').checked ? 'Dinonaktifkan' : 'Bawaan Windows';
+      document.getElementById('sumCrash').textContent = document.getElementById('disableCrashReboot').checked ? 'Dinonaktifkan' : 'Bawaan Windows';
 
       document.getElementById('confirmModal').classList.add('open');
     }
@@ -1099,7 +1125,9 @@
         rdpUser: formData.get('rdpUser').trim() || 'Ryudev',
         rdpPassword: formData.get('rdpPassword').trim() || 'Ryudevpro',
         rdpPort: Number(formData.get('rdpPort')) || 3389,
-        enableGpu: isGpu
+        enableGpu: isGpu,
+        disableWindowsUpdate: document.getElementById('disableWindowsUpdate').checked,
+        disableCrashReboot: document.getElementById('disableCrashReboot').checked
       };
 
       sessionStorage.setItem('rdp_session', JSON.stringify({
