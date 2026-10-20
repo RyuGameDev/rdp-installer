@@ -100,10 +100,12 @@ test('Telegram sends credentials only to the configured chat and does not expose
   const notifications = load('lib/notifications.js',{},{
     AbortSignal, fetch:async(url,options)=>{request={url,body:JSON.parse(options.body)};return {ok:true,json:async()=>({ok:true})};}
   });
-  await notifications.sendReadyNotification({...body,rdpPort:3390,id:'test-id',enableSsh:true,windowsSshPort:2222},
-    {botToken:'token-from-server',chatId:'fixed-admin'},true);
+  await notifications.sendReadyNotification({...body,rdpPort:3390,id:'test-id',enableSsh:true,windowsSshPort:2222,osName:'Windows 10 Pro (Original)'},
+    {botToken:'token-from-server',chatId:'fixed-admin'},true,{cpu:'4 vCPU',ram:'8 GB RAM',disk:'80 GB'});
   assert.equal(request.body.chat_id,'fixed-admin');
   assert.match(request.body.text,/RDP siap di:/);
+  assert.match(request.body.text,/OS: Windows 10 Pro \(Original\)/);
+  assert.match(request.body.text,/Spesifikasi: CPU: 4 vCPU \| RAM: 8 GB RAM \| Storage: 80 GB/);
   assert.match(request.body.text,/192\.0\.2\.10:3390/);
   assert.match(request.body.text,/testing!123/);
   assert.equal(request.body.protect_content,true);

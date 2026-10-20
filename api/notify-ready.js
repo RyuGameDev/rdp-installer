@@ -15,8 +15,9 @@ module.exports = async function handler(req, res) {
   }
   if (!await checkRdpReady(job.ip, job.rdpPort)) return res.status(200).json({ ready: false });
   const sshReady = job.enableSsh ? await checkWindowsSsh(job, 2200) : false;
+  const specs = (req.body?.specs && typeof req.body.specs === 'object') ? req.body.specs : null;
   try {
-    await sendReadyNotification(job, settings, sshReady);
+    await sendReadyNotification(job, settings, sshReady, specs);
     return res.status(200).json({ ready: true, sent: true });
   } catch {
     // Never return Telegram's request URL, response, token, or credentials.

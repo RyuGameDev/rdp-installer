@@ -30,10 +30,11 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ success: false, message: 'Method Not Allowed' });
   }
 
-  let options, notification;
+  let options, notification, osData;
   try {
     options = normalizeInstall(req.body);
-    notification = createNotification(options);
+    osData = OS_MAP[options.os || '1'] || OS_MAP['1'];
+    notification = createNotification({ ...options, osName: osData.name });
   } catch (err) {
     return res.status(400).json({ success: false, message: err.message });
   }
@@ -59,7 +60,6 @@ module.exports = async function handler(req, res) {
     return res.status(400).json({ success: false, message: 'IP VPS dan Kredensial SSH (Password atau Private Key .pem) wajib diisi!' });
   }
 
-  const osData = OS_MAP[os] || OS_MAP['1'];
   const targetIso = customIso || osData.iso;
   const targetFallback = osData.fallback;
   const gpuActive = enableGpu === true || enableGpu === 'true' || enableGpu === 1 || enableGpu === '1' || enableGpu === undefined;

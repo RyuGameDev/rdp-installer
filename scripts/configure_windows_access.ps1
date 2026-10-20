@@ -110,14 +110,41 @@ function Test-RdpWindowsSetupReady {
     return [bool](Get-NetTCPConnection -State Listen -LocalPort $Configuration.rdpPort -ErrorAction SilentlyContinue)
 }
 
+function Get-RdpSystemSpecs {
+    try {
+        $cpu = (Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Measure-Object -Property NumberOfLogicalProcessors -Sum).Sum
+        if (-not $cpu) { $cpu = (Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue).NumberOfCores }
+        $cpuStr = if ($cpu) { "$cpu vCPU" } else { "" }
+
+        $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+        $ramGb = if ($os -and $os.TotalVisibleMemorySize) { [math]::Round($os.TotalVisibleMemorySize / 1MB, 1) } else { 0 }
+        $ramStr = if ($ramGb -gt 0) { "$ramGb GB RAM" } else { "" }
+
+        $disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'" -ErrorAction SilentlyContinue
+        $diskGb = if ($disk -and $disk.Size) { [math]::Round($disk.Size / 1GB, 0) } else { 0 }
+        $diskStr = if ($diskGb -gt 0) { "$diskGb GB" } else { "" }
+
+        return [PSCustomObject]@{
+            cpu = $cpuStr
+            ram = $ramStr
+            disk = $diskStr
+        }
+    } catch {
+        return $null
+    }
+}
+
 function Invoke-RdpReadyCallback {
     param($Configuration, [string]$Receipt)
     if (Test-Path -LiteralPath $Receipt) { return $true }
     if (-not $Configuration.notifyTicket) { return $true }
     if (-not (Test-RdpWindowsSetupReady -Configuration $Configuration)) { return $false }
     try {
+        $body = @{ ticket = $Configuration.notifyTicket }
+        $specs = Get-RdpSystemSpecs
+        if ($specs) { $body.specs = $specs }
         $result = Invoke-RestMethod -Method Post -Uri $Configuration.notifyUrl -ContentType 'application/json' -Body (
-            @{ ticket = $Configuration.notifyTicket } | ConvertTo-Json -Compress
+            $body | ConvertTo-Json -Compress
         ) -TimeoutSec 20 -ErrorAction Stop
         if ($result.sent -eq $true) {
             [IO.File]::WriteAllText($Receipt, [DateTime]::UtcNow.ToString('o'))
