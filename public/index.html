@@ -919,10 +919,10 @@
       <section class="card">
         <div class="card-title"><span class="num">5</span><span>Update &amp; restart Windows</span></div>
         <label class="gpu-toggle-card">
-          <input type="checkbox" id="disableWindowsUpdate" name="disableWindowsUpdate">
+          <input type="checkbox" id="disableWindowsUpdate" name="disableWindowsUpdate" checked>
           <div class="gpu-checkbox"><svg class="check-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg></div>
           <div class="gpu-toggle-info">
-            <div class="gpu-title"><span>Matikan Windows Update otomatis</span><span class="gpu-badge">Opsional</span></div>
+            <div class="gpu-title"><span>Matikan Windows Update otomatis</span><span class="gpu-badge">Bawaan</span></div>
             <div class="gpu-desc">Mencegah unduhan dan instalasi update otomatis baru. Pembaruan keamanan perlu dijalankan manual. Restart dari update yang sudah terpasang masih mungkin terjadi.</div>
           </div>
         </label>
@@ -935,6 +935,23 @@
           </div>
         </label>
         <p class="gpu-desc" style="margin-top:12px">Restart manual, aplikasi lain, dan restart dari provider VPS tetap dapat terjadi.</p>
+      </section>
+
+      <!-- Windows SSH access -->
+      <section class="card">
+        <div class="card-title"><span class="num">6</span><span>Akses SSH Windows</span></div>
+        <label class="gpu-toggle-card">
+          <input type="checkbox" id="enableSsh" name="enableSsh" checked>
+          <div class="gpu-checkbox"><svg class="check-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg></div>
+          <div class="gpu-toggle-info">
+            <div class="gpu-title"><span>Konfigurasi SSH otomatis</span><span class="gpu-badge">Bawaan</span></div>
+            <div class="gpu-desc">Login memakai username dan password RDP yang sama. SSH berjalan saat Windows menyala dan mencoba pulih jika servicenya berhenti. Izinkan port SSH di firewall provider VPS.</div>
+          </div>
+        </label>
+        <div class="field" style="margin-top:12px">
+          <label for="windowsSshPort">Port SSH Windows</label>
+          <div class="input-box"><input type="number" id="windowsSshPort" name="windowsSshPort" class="mono" value="22" min="1" max="65535" required></div>
+        </div>
       </section>
 
       <!-- Warning Notice -->
@@ -975,6 +992,7 @@
         <div class="summary-line"><span>Chrome WARP:</span><strong id="sumGpu">Aktif</strong></div>
         <div class="summary-line"><span>Update otomatis:</span><strong id="sumUpdates">Bawaan Windows</strong></div>
         <div class="summary-line"><span>Restart setelah crash:</span><strong id="sumCrash">Bawaan Windows</strong></div>
+        <div class="summary-line"><span>SSH Windows:</span><strong id="sumSsh">Aktif, akun sama dengan RDP</strong></div>
       </div>
 
       <div class="modal-actions">
@@ -1096,6 +1114,7 @@
       document.getElementById('sumGpu').textContent = isGpu ? 'Aktif (ANGLE/WARP)' : 'Nonaktif';
       document.getElementById('sumUpdates').textContent = document.getElementById('disableWindowsUpdate').checked ? 'Dinonaktifkan' : 'Bawaan Windows';
       document.getElementById('sumCrash').textContent = document.getElementById('disableCrashReboot').checked ? 'Dinonaktifkan' : 'Bawaan Windows';
+      document.getElementById('sumSsh').textContent = document.getElementById('enableSsh').checked ? 'Aktif, akun sama dengan RDP' : 'Nonaktif';
 
       document.getElementById('confirmModal').classList.add('open');
     }
@@ -1123,19 +1142,21 @@
         os: formData.get('os'),
         customIso: (formData.get('customIso') || '').trim(),
         rdpUser: formData.get('rdpUser').trim() || 'Ryudev',
-        rdpPassword: formData.get('rdpPassword').trim() || 'Ryudevpro',
+        rdpPassword: formData.get('rdpPassword') || 'Ryudevpro',
         rdpPort: Number(formData.get('rdpPort')) || 3389,
         enableGpu: isGpu,
         disableWindowsUpdate: document.getElementById('disableWindowsUpdate').checked,
-        disableCrashReboot: document.getElementById('disableCrashReboot').checked
+        disableCrashReboot: document.getElementById('disableCrashReboot').checked,
+        enableSsh: document.getElementById('enableSsh').checked,
+        windowsSshPort: Number(formData.get('windowsSshPort')) || 22
       };
 
-      sessionStorage.setItem('rdp_session', JSON.stringify({
+      const session = {
         ...payload,
         enableGpu: isGpu,
         osName: document.querySelector('.os-item.selected .os-name')?.textContent || 'Windows 10 Pro',
         startTime: Date.now()
-      }));
+      };
 
       try {
         let res = await fetch('/api/start', {
@@ -1154,6 +1175,7 @@
 
         const data = await res.json();
         if (data.success) {
+          sessionStorage.setItem('rdp_session', JSON.stringify(session));
           if (data.consoleUrl) {
             window.location.href = data.consoleUrl;
           } else {

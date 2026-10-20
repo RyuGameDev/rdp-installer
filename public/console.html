@@ -200,31 +200,6 @@
     }
     .step-sep.done { background: var(--accent-green); }
 
-    /* Architecture Notice Banner */
-    .ram-notice-banner {
-      background: rgba(37, 99, 235, 0.08);
-      border: 1px solid rgba(37, 99, 235, 0.2);
-      border-radius: var(--radius);
-      padding: 12px 14px;
-      font-size: 12px;
-      color: #93c5fd;
-      display: flex;
-      gap: 10px;
-      align-items: flex-start;
-      margin-bottom: 16px;
-      line-height: 1.5;
-    }
-    .ram-notice-banner .notice-icon {
-      font-size: 14px;
-      flex-shrink: 0;
-      margin-top: 1px;
-    }
-    .ram-notice-banner strong {
-      color: #bfdbfe;
-      display: block;
-      margin-bottom: 2px;
-    }
-
     /* Terminal Console */
     .terminal-card {
       background: var(--terminal-bg);
@@ -331,6 +306,8 @@
 
     .rdp-header {
       display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
       align-items: center;
       justify-content: space-between;
       margin-bottom: 12px;
@@ -504,16 +481,7 @@
       </div>
     </div>
 
-    <!-- Architecture Notice Banner -->
-    <div class="ram-notice-banner">
-      <div class="notice-icon">💡</div>
-      <div class="notice-body">
-        <strong>Mengapa VPS langsung me-reboot ke RAM di awal?</strong>
-        <span>Sistem Linux tidak bisa memformat harddisk-nya sendiri saat sedang berjalan. Oleh karena itu, installer sengaja me-reboot VPS ke <em>Alpine Netboot di RAM</em> dalam 20 detik pertama. Di dalam RAM inilah ISO Windows diunduh, harddisk diformat bersih, dan pengaturan startup Windows disiapkan.</span>
-      </div>
-    </div>
-
-    <!-- RDP Credentials Card (Shows when DONE or REBOOTING) -->
+    <!-- RDP credentials are filled only after a verified ready response. -->
     <div class="rdp-card" id="rdpCard">
       <div class="rdp-header">
         <div class="rdp-title">
@@ -546,7 +514,7 @@
         <div class="rdp-item">
           <div class="rdp-item-info">
             <div class="rdp-item-label">Username</div>
-            <div class="rdp-item-val" id="rdpUser">Ryudev</div>
+            <div class="rdp-item-val" id="rdpUser">-</div>
           </div>
           <button type="button" class="btn-copy-chip" onclick="copyValue('rdpUser', this)">Salin</button>
         </div>
@@ -554,15 +522,16 @@
         <div class="rdp-item">
           <div class="rdp-item-info">
             <div class="rdp-item-label">Password</div>
-            <div class="rdp-item-val" id="rdpPass">Ryudevpro</div>
+            <div class="rdp-item-val" id="rdpPass">-</div>
           </div>
           <button type="button" class="btn-copy-chip" onclick="copyValue('rdpPass', this)">Salin</button>
         </div>
       </div>
 
       <div class="rdp-note">
-        Catatan: Saat fase Reboot, tunggu 10-20 menit hingga OOBE Windows selesai sebelum port 3389 dapat menerima koneksi.
+        Layanan RDP telah merespons. Gunakan kredensial di atas untuk masuk ke Windows.
       </div>
+      <div class="rdp-note" id="sshAccessNote" hidden></div>
     </div>
 
     <!-- Terminal Console Card -->
@@ -646,31 +615,53 @@
       return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
 
-    function updateStepStatus(status) {
+    function updateStepStatus(status, verifiedReady = false) {
+      // A status label alone (or an old server response) cannot unlock credentials.
+      if (status === 'DONE' && !verifiedReady) status = 'INSTALLING_OS';
+      const changed = currentStatus !== status;
       currentStatus = status;
       const badge = document.getElementById('statusBadge');
       badge.textContent = LABELS[status] || status;
 
       const idx = STEPS.indexOf(status);
+      let activeNode;
       document.querySelectorAll('.step-node').forEach((el, i) => {
         el.classList.remove('active', 'done');
         if (i < idx) el.classList.add('done');
-        else if (i === idx) el.classList.add('active');
+        else if (i === idx) { el.classList.add('active'); activeNode = el; }
+        if (i === idx) el.setAttribute('aria-current', 'step');
+        else el.removeAttribute('aria-current');
       });
 
       document.querySelectorAll('.step-sep').forEach((el, i) => {
         el.classList.toggle('done', i < idx);
       });
 
-      if (status !== 'CONNECTING') {
-        document.getElementById('rdpCard').classList.add('show');
+      if (changed && activeNode) {
+        const wrap = document.querySelector('.stepper-wrap');
+        const item = activeNode.getBoundingClientRect();
+        const container = wrap.getBoundingClientRect();
+        wrap.scrollTo({
+          left: wrap.scrollLeft + item.left - container.left - (wrap.clientWidth - item.width) / 2,
+          behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+        });
       }
 
-      if (status === 'DONE') {
+      const ready = status === 'DONE' && verifiedReady;
+      document.getElementById('rdpCard').classList.toggle('show', ready);
+      for (const [id, field] of [['rdpIp', 'ip'], ['rdpPort', 'rdpPort'], ['rdpUser', 'rdpUser'], ['rdpPass', 'rdpPassword']]) {
+        document.getElementById(id).textContent = ready && sessionData ? sessionData[field] : '-';
+      }
+      if (ready) {
         document.getElementById('cursor').style.display = 'none';
         badge.style.color = '#34d399';
         badge.style.borderColor = 'rgba(16, 185, 129, 0.4)';
         badge.style.background = 'rgba(16, 185, 129, 0.12)';
+      } else {
+        document.getElementById('cursor').style.display = '';
+        badge.style.color = '';
+        badge.style.borderColor = '';
+        badge.style.background = '';
       }
     }
 
@@ -682,6 +673,7 @@
 
     // Generate .RDP File for 1-tap connect on iOS, Android, macOS, and Windows
     function downloadRdpFile() {
+      if (currentStatus !== 'DONE') return;
       const ip = document.getElementById('rdpIp').textContent;
       const port = document.getElementById('rdpPort').textContent;
       const user = document.getElementById('rdpUser').textContent;
@@ -729,10 +721,6 @@
       document.getElementById('headerSub').textContent = `${sessionData.ip} — ${sessionData.osName}${gpuLabel}`;
       document.getElementById('infoIp').textContent = sessionData.ip;
       document.getElementById('infoOs').textContent = sessionData.osName;
-      document.getElementById('rdpIp').textContent = sessionData.ip;
-      document.getElementById('rdpPort').textContent = sessionData.rdpPort;
-      document.getElementById('rdpUser').textContent = sessionData.rdpUser;
-      document.getElementById('rdpPass').textContent = sessionData.rdpPassword;
       startTimestamp = sessionData.startTime || Date.now();
       document.getElementById('infoStart').textContent = formatTime(new Date(startTimestamp));
 
@@ -758,9 +746,12 @@
     // Polling Engine for Vercel
     let pollInterval = null;
     let seenLogs = new Set();
+    let polling = false;
+    let completedOnce = false;
 
     async function pollStatus() {
-      if (!sessionData) return;
+      if (!sessionData || polling) return;
+      polling = true;
       try {
         const res = await fetch('/api/poll', {
           method: 'POST',
@@ -772,6 +763,10 @@
             sshPassword: sessionData.sshPassword,
             sshKey: sessionData.sshKey,
             rdpPort: sessionData.rdpPort,
+            rdpUser: sessionData.rdpUser,
+            rdpPassword: sessionData.rdpPassword,
+            enableSsh: sessionData.enableSsh,
+            windowsSshPort: sessionData.windowsSshPort,
             startTime: sessionData.startTime || startTimestamp
           })
         });
@@ -780,7 +775,7 @@
         const data = await res.json();
 
         if (data.status) {
-          updateStepStatus(data.status);
+          updateStepStatus(data.status, data.rdpReady === true);
         }
 
         if (data.logs && Array.isArray(data.logs)) {
@@ -794,13 +789,27 @@
           });
         }
 
-        if (data.status === 'DONE') {
-          clearInterval(pollInterval);
-          pollInterval = null;
-          appendTerminalLog(formatTime(), 'Port 3389 aktif! Windows RDP siap terhubung.', 'success');
+        if (data.status === 'DONE' && data.rdpReady === true) {
+          if (!completedOnce) {
+            completedOnce = true;
+            appendTerminalLog(formatTime(), 'RDP siap. Kredensial sekarang dapat digunakan.', 'success');
+          }
+          if (sessionData.enableSsh) {
+            const sshNote = document.getElementById('sshAccessNote');
+            sshNote.hidden = false;
+            sshNote.textContent = data.sshReady
+              ? `SSH siap: ssh -p ${sessionData.windowsSshPort || 22} ${sessionData.rdpUser}@${sessionData.ip} — password sama dengan RDP.`
+              : 'RDP siap. Konfigurasi SSH masih ditunggu; periksa firewall provider jika belum tersambung.';
+          }
+          if (!sessionData.enableSsh || data.sshReady) {
+            clearInterval(pollInterval);
+            pollInterval = null;
+          }
         }
       } catch (e) {
         // network retry
+      } finally {
+        polling = false;
       }
     }
 
@@ -808,7 +817,7 @@
     setInterval(updateElapsed, 1000);
     appendTerminalLog(formatTime(), 'Menghubungkan ke VPS target...', 'system');
     pollStatus();
-    pollInterval = setInterval(pollStatus, 2500);
+    pollInterval = setInterval(pollStatus, 5000);
   </script>
 </body>
 </html>

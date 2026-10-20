@@ -21,6 +21,13 @@ case "$COMPONENT" in
         case "${4:-false}" in true) PS_ARGS="$PS_ARGS -DisableWindowsUpdate" ;; false) ;; *) exit 1 ;; esac
         case "${5:-false}" in true) PS_ARGS="$PS_ARGS -DisableCrashReboot" ;; false) ;; *) exit 1 ;; esac
         ;;
+    windows-access)
+        MARKER=RDP_WINDOWS_ACCESS
+        PS_FILE=configure_windows_access.ps1
+        BAT_FILE=windows-access.bat
+        LOG_FILE=windows_access_install.log
+        PS_ARGS=-Unattended
+        ;;
     *) echo '[ERROR] Komponen startup tidak dikenal.' >&2; exit 1 ;;
 esac
 [ -s "$REINSTALL_FILE" ] && [ -s "$PAYLOAD_FILE" ] || { echo '[ERROR] File installer atau payload tidak ditemukan.' >&2; exit 1; }

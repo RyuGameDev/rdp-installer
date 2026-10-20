@@ -77,7 +77,7 @@ Referensi: [switch ANGLE Chromium](https://chromium.googlesource.com/chromium/sr
 
 ## Pilihan Windows Update dan restart
 
-Dua centang di web bersifat opsional dan **tidak dicentang secara bawaan**. Pilihan ikut tampil di ringkasan konfirmasi dan dikirim ke backend Vercel maupun Express. Padanan CLI:
+Di web, **Matikan Windows Update otomatis dicentang secara bawaan**, sedangkan opsi restart setelah crash tetap tidak dicentang. Keduanya dapat diubah sebelum deploy. Pilihan ikut tampil di ringkasan konfirmasi dan dikirim ke backend Vercel maupun Express. CLI tetap memakai pilihan eksplisit:
 
 - `--disable-windows-update`: mengatur `NoAutoUpdate=1` melalui kebijakan Windows sehingga update otomatis baru tidak diunduh/dipasang. Pembaruan keamanan perlu dijalankan manual melalui Windows Update. Layanan Windows Update dan Defender tidak dimatikan.
 - `--disable-crash-reboot`: mengatur `CrashControl\AutoReboot=0`. Jika Windows mengalami BSOD, VPS dapat berhenti di layar error dan tidak bisa diakses melalui RDP sampai direstart manual melalui panel provider.
@@ -95,3 +95,43 @@ Untuk memulihkan pengaturan awal, jalankan file yang sudah diperiksa dari PowerS
 Untuk Windows yang sudah terpasang, file yang sama bisa diunduh dari `/api/windows-policy-script`. Jalankan dengan `-DisableWindowsUpdate`, `-DisableCrashReboot`, atau keduanya. Tanpa parameter pilihan, skrip menolak mengubah pengaturan. Push installer tidak otomatis mengubah VPS yang sudah berjalan.
 
 Referensi: [kebijakan Automatic Updates Microsoft](https://learn.microsoft.com/en-us/windows/deployment/update/waas-wu-settings), [opsi pemulihan setelah crash](https://learn.microsoft.com/en-us/troubleshoot/windows-client/performance/configure-system-failure-and-recovery-options).
+
+## Progres dan kredensial
+
+Log publik hanya berisi pesan progres yang dipilih server. Output upstream, URL ISO/mirror, perintah, username, dan password tidak diteruskan ke log polling, SSE, API job, atau tombol salin log. API job baru menyertakan field kredensial ketika pemeriksaan RDP berhasil. Log lengkap untuk diagnosis tetap berada di VPS.
+
+Kartu kredensial di console diisi dan ditampilkan setelah server menerima respons negosiasi RDP dan berhasil membuat koneksi TLS. Port TCP terbuka atau waktu tunggu habis tidak menandakan selesai. Pemeriksaan ini membuktikan layanan RDP dapat dihubungi, bukan login desktop interaktif. Ketika SSH Linux terputus, tahap instalasi masih merupakan perkiraan. Stepper bergeser ke tahap aktif tanpa menggulir seluruh halaman; banner tips telah dihapus.
+
+## SSH Windows
+
+Centang **Konfigurasi SSH otomatis** aktif secara bawaan di web. `enableSsh: false` mematikannya; `windowsSshPort` menentukan port Windows (bawaan 22), terpisah dari port SSH Linux awal. SSH memakai akun dan password Windows/RDP yang sama. Tidak dibuat akun tambahan.
+
+Payload `configure_windows_access.ps1` dijalankan setelah konfigurasi jaringan, kebijakan, dan Chrome. Tugas SYSTEM `RdpInstaller-ConfigureAccess` menunggu setup Windows selesai, lalu mencoba pemasangan OpenSSH. Tugas berjalan kembali saat boot dan setiap dua menit selama tujuh hari; setelah pekerjaan berhasil, tugas dihapus. `sshd` tetap berjalan otomatis saat boot, dengan pemulihan service setelah kegagalan. Aturan Windows Firewall persisten memakai port pilihan; firewall provider harus mengizinkan port yang sama.
+
+Installer mencoba komponen OpenSSH bawaan Windows terlebih dahulu. ISO yang menghapus Features on Demand memakai fallback MSI resmi Microsoft `10.0.0.0p2-Preview`, dengan verifikasi Authenticode Microsoft sebelum eksekusi. Kegagalan tidak ditandai sukses dan tidak memicu restart paksa. Konfigurasi lama dicadangkan sebagai `%ProgramData%\ssh\sshd_config.rdp-backup`; host key yang ada dipertahankan. Koneksi dibatasi ke nama akun RDP.
+
+Log/konfigurasi tugas berada di `%ProgramData%\RdpInstaller\Access`, dengan ACL SYSTEM dan Administrators. Console menampilkan perintah SSH hanya setelah koneksi SSH dengan akun RDP dan eksekusi perintah Windows berhasil. Bila SSH masih gagal, kredensial RDP yang sudah siap tetap dapat digunakan untuk diagnosis.
+
+## Notifikasi admin Telegram
+
+Telegram tidak ditampilkan di form atau console. Konfigurasi satu bot dan satu penerima tetap disimpan di environment backend. Salin `.env.example` menjadi `.env` untuk server lokal (Node 20.12+), lalu isi:
+
+```dotenv
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_CHAT_ID=
+PUBLIC_BASE_URL=https://rdp-installer.vercel.app
+```
+
+`TELEGRAM_CHAT_ID` berupa ID numerik chat pribadi/grup. Admin perlu membuka percakapan dengan bot terlebih dahulu, atau menambahkan bot ke grup tujuan. Jangan memasukkan token ke Git; `.env` sudah diabaikan. Pada Vercel, isi variabel yang sama di **Project Settings → Environment Variables → Production**, kemudian redeploy. File `.env` lokal tidak ikut dipush. `PUBLIC_BASE_URL` harus menunjuk origin HTTPS publik backend itu sendiri; Vercel juga dapat memakai domain production yang disediakannya.
+
+Jika kedua variabel Telegram kosong, instalasi tetap berjalan tanpa notifikasi. Jika hanya salah satu diisi atau formatnya salah, peluncuran ditolak sebelum VPS diubah. API tidak menerima pilihan bot/penerima dari form.
+
+Windows menerima tiket terenkripsi yang berlaku tujuh hari. Token bot dan Chat ID tidak dikirim ke VPS atau browser. Setelah setup Windows selesai, tugas mengirim tiket ke `/api/notify-ready`; backend memeriksa RDP dari luar VPS sebelum mengirim pesan berisi host, port, username, dan password ke chat admin. SSH juga diperiksa dengan login akun yang sama; pesan menyebutkan bila SSH belum terverifikasi. Tugas ini tetap bekerja walau tab web ditutup atau VPS restart.
+
+Tanda terima tersimpan di VPS agar kiriman yang sudah dikonfirmasi tidak diulang pada boot berikutnya. Jika respons jaringan hilang setelah Telegram menerima pesan, percobaan ulang masih dapat menghasilkan pesan duplikat; ID instalasi di pesan membantu mengenalinya. Rotasi token bot membatalkan tiket lama. Bot API tidak memberikan enkripsi end-to-end untuk pesan kredensial; batasi akses ke chat admin.
+
+## Validasi lokal
+
+`npm test` menjalankan tes hook shell, opsi backend, log publik, tiket notifikasi, socket RDP/TLS tiruan, dan perilaku console. Jalankan `tests/windows-access.test.ps1` dengan Windows PowerShell 5.1 untuk menguji konfigurasi SSH, penolakan MSI unsigned, retry, dan tanda terima memakai service/network mock. Tes tidak memasang OpenSSH, mengubah service laptop, atau menginstal ulang VPS.
+
+Referensi: [OpenSSH Microsoft](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse), [konfigurasi server SSH](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh-server-configuration), [Telegram Bot API](https://core.telegram.org/bots/api#sendmessage).

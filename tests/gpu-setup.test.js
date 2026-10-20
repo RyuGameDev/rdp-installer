@@ -8,6 +8,7 @@ const { EventEmitter } = require('node:events');
 const { spawnSync } = require('node:child_process');
 const { buildGpuPatchSnippet, getGpuScript } = require('../lib/gpu-setup');
 const { buildWindowsPolicyPatchSnippet, getWindowsPolicyScript, isEnabled } = require('../lib/windows-policy');
+const { buildWindowsAccessPatchSnippet } = require('../lib/windows-access');
 
 const root = path.resolve(__dirname, '..');
 const shell = process.env.TEST_SH || (process.platform === 'win32' ? 'C:/Program Files/Git/usr/bin/dash.exe' : '/bin/sh');
@@ -131,7 +132,7 @@ for (const enabled of [false, true]) for (const updates of [false, true]) for (c
     assert.equal(response.data.enableGpu, enabled);
     assert.equal(response.data.disableWindowsUpdate, updates);
     assert.equal(response.data.disableCrashReboot, crash);
-    const encoded = captured[0].match(/^echo "([A-Za-z0-9+/=]+)"/)[1];
+    const encoded = captured[0].match(/echo "([A-Za-z0-9+/=]+)"/)[1];
     const runner = Buffer.from(encoded, 'base64').toString('utf8');
     assert.equal(runner.includes('Chrome ANGLE / D3D11 WARP configuration'), enabled);
     assert.equal(runner.includes('function Set-RdpWindowsPolicy'), updates || crash);
@@ -154,17 +155,17 @@ test('download endpoint returns the actual source and rejects non-GET requests',
   }
 });
 
-test('form checkboxes start unchecked and submit their actual values to API and session', async () => {
+test('form defaults enable update policy and SSH, and submits actual choices', async () => {
   const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8').replace(/\r\n/g, '\n');
-  for (const id of ['disableWindowsUpdate', 'disableCrashReboot']) {
+  for (const id of ['disableWindowsUpdate', 'disableCrashReboot', 'enableSsh']) {
     const input = html.match(new RegExp('<input[^>]+id="' + id + '"[^>]*>'))[0];
-    assert.doesNotMatch(input, /\bchecked\b/);
+    assert.equal(/\bchecked\b/.test(input), id !== 'disableCrashReboot');
   }
   const submit = html.match(/async function submitInstall\(\) \{[\s\S]*?\n    \}\n  <\/script>/)[0].replace(/\n  <\/script>$/, '');
-  for (const updates of [false, true]) for (const crash of [false, true]) {
+  for (const updates of [false, true]) for (const crash of [false, true]) for (const ssh of [false, true]) {
     let request, session;
-    const fields = { ip:'192.0.2.10', sshUser:'root', sshPort:'22', sshPassword:'test-only', os:'1', rdpUser:'test', rdpPassword:'test-only', rdpPort:'3389' };
-    const elements = { btnConfirmSubmit:{}, installForm:{}, enableGpu:{checked:false}, disableWindowsUpdate:{checked:updates}, disableCrashReboot:{checked:crash} };
+    const fields = { ip:'192.0.2.10', sshUser:'root', sshPort:'22', sshPassword:'test-only', os:'1', rdpUser:'test', rdpPassword:'test-only', rdpPort:'3389', windowsSshPort:'2222' };
+    const elements = { btnConfirmSubmit:{}, installForm:{}, enableGpu:{checked:false}, disableWindowsUpdate:{checked:updates}, disableCrashReboot:{checked:crash}, enableSsh:{checked:ssh} };
     await vm.runInNewContext('(' + submit + ')()', {
       FormData: class { get(name) { return fields[name] || ''; } },
       document: { getElementById(id) { return elements[id]; }, querySelector() { return {textContent:'Windows 10 Pro'}; } },
@@ -175,37 +176,38 @@ test('form checkboxes start unchecked and submit their actual values to API and 
     for (const actual of [request, session]) {
       assert.equal(actual.disableWindowsUpdate, updates);
       assert.equal(actual.disableCrashReboot, crash);
+      assert.equal(actual.enableSsh, ssh);
+      assert.equal(actual.windowsSshPort, 2222);
     }
   }
 });
 
-test('Express installation uses the shared payload and honors the disabled option', () => {
+test('Express routes use the same detached installer and honor choices', async () => {
   const routes = new Map();
   const captured = [];
-  const app = { use() {}, post(url, handler) { routes.set(url, handler); }, get() {} };
+  const app = { use() {}, post(url, handler) { routes.set(url, handler); }, get(url, handler) { routes.set(url, handler); } };
   const express = Object.assign(() => app, { json() {}, urlencoded() {}, static() {} });
-  class FakeClient extends EventEmitter {
-    connect() { this.emit('ready'); }
-    end() {}
-    exec(command, options, callback) { captured.push(command); callback(null, new EventEmitter()); }
-  }
+  const startHandler = loadApi(captured);
   const module = { exports: {} };
   vm.runInNewContext(fs.readFileSync(path.join(root, 'server.js'), 'utf8'), {
     module, __dirname: root, console, process: { env: {} },
+    setInterval() { return { unref() {} }; }, setTimeout() { return { unref() {} }; },
     require: name => {
       if (name === 'express') return express;
       if (name === 'cors') return () => {};
-      if (name === 'ssh2') return { Client: FakeClient };
+      if (name === './api/start') return startHandler;
       return require(name.startsWith('.') ? path.resolve(root, name) : name);
     }
   });
   for (const enableGpu of [false, true]) for (const disableWindowsUpdate of [false, true]) for (const disableCrashReboot of [false, true]) {
-    routes.get('/api/install')({ body: { ip: '192.0.2.10', sshPassword: 'test-only', enableGpu, disableWindowsUpdate, disableCrashReboot } }, { json(data) { assert.equal(data.success, true); } });
-    const runner = captured.at(-1);
+    await routes.get('/api/install')({ method:'POST', body: { ip: '192.0.2.10', sshPassword: 'test-only', enableGpu, disableWindowsUpdate, disableCrashReboot } }, { setHeader() {}, status() {return this;}, json(data) { assert.equal(data.success, true); } });
+    const runner = Buffer.from(captured.at(-1).match(/echo "([A-Za-z0-9+/=]+)"/)[1], 'base64').toString('utf8');
     assert.equal(runner.includes(buildGpuPatchSnippet()), enableGpu);
     assert.equal(runner.includes('function Set-RdpWindowsPolicy'), disableWindowsUpdate || disableCrashReboot);
     assert.doesNotMatch(runner, /raw\.githubusercontent\.com\/RyuGameDev/);
   }
+  assert.equal(routes.get('/api/install'), routes.get('/api/start'));
+  assert.equal(routes.get('/api/poll'), require('../api/poll'));
 });
 
 test('policy options default to off and accept only explicit true values', () => {
@@ -242,4 +244,24 @@ test('browser inline scripts compile after replacing the execute button with a d
     const html = fs.readFileSync(path.join(root, 'public', name + '.html'), 'utf8');
     for (const match of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)) new vm.Script(match[1]);
   }
+});
+
+test('SSH and encrypted callback configuration survive both shell layers without exposing the bot token', t => {
+  const dir = fixture(t, original);
+  const access = buildWindowsAccessPatchSnippet({enableSsh:true, rdpUser:'RyuTest', rdpPort:3390, windowsSshPort:2222, notifyUrl:'https://example.test/api/notify-ready', notifyTicket:'test-ticket'});
+  fs.writeFileSync(path.join(dir, 'bundle.sh'), buildWindowsPolicyPatchSnippet({disableWindowsUpdate:true}) + buildGpuPatchSnippet() + access);
+  run(dir, 'sh bundle.sh');
+  const hooks = [...fs.readFileSync(path.join(dir,'reinstall.sh'),'utf8').matchAll(/sh "([^"]+)" "\$initrd_dir\/trans.sh"/g)].map(m => m[1]);
+  assert.equal(hooks.length, 3);
+  for (const hook of hooks) run(dir, 'sh ' + quote(hook) + ' initrd/trans.sh');
+  fs.mkdirSync(path.join(dir,'windows'));
+  const order = run(dir, 'os_dir=' + quote(unixPath(path.join(dir,'windows'))) + '; export os_dir; . ./initrd/trans.sh; printf "%s" "$bats"');
+  assert.equal(order, 'windows-set-netconf-eth0.bat windows-policy.bat windows-gpu.bat windows-access.bat');
+  const payload = fs.readFileSync(path.join(dir,'windows/configure_windows_access.ps1'),'utf8');
+  const config = JSON.parse(payload.match(/\$RdpAccessConfiguration = @'\n(.*)\n'@/)[1]);
+  assert.equal(config.windowsSshPort, 2222);
+  assert.equal(config.rdpUser, 'RyuTest');
+  assert.equal(config.notifyTicket, 'test-ticket');
+  assert.doesNotMatch(payload, /TELEGRAM_BOT_TOKEN|api\.telegram\.org/);
+  assert.equal(buildWindowsAccessPatchSnippet({enableSsh:false}), '');
 });

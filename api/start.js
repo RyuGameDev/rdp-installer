@@ -1,6 +1,9 @@
 const { isEnabled, buildWindowsPolicyPatchSnippet } = require('../lib/windows-policy');
 const { buildGpuPatchSnippet } = require('../lib/gpu-setup');
 const { Client } = require('ssh2');
+const { normalizeInstall, shellQuote } = require('../lib/install-options');
+const { createNotification } = require('../lib/notifications');
+const { buildWindowsAccessPatchSnippet } = require('../lib/windows-access');
 
 const OS_MAP = {
   '1': { name: 'Windows 10 Pro (Original)', fallback: 'Windows 10 Pro', iso: 'https://pub-6dbb0a827a924e12aecd6e56406c953b.r2.dev/Windows10Pro.iso' },
@@ -13,6 +16,7 @@ const OS_MAP = {
 };
 
 module.exports = async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
   // Set CORS headers
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
@@ -26,6 +30,13 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ success: false, message: 'Method Not Allowed' });
   }
 
+  let options, notification;
+  try {
+    options = normalizeInstall(req.body);
+    notification = createNotification(options);
+  } catch (err) {
+    return res.status(400).json({ success: false, message: err.message });
+  }
   const {
     ip,
     sshPort = 22,
@@ -38,9 +49,11 @@ module.exports = async function handler(req, res) {
     rdpPassword = 'Ryudevpro',
     rdpPort = 3389,
     enableGpu = true,
-    disableWindowsUpdate = false,
-    disableCrashReboot = false
-  } = req.body || {};
+    disableWindowsUpdate = true,
+    disableCrashReboot = false,
+    enableSsh = true,
+    windowsSshPort = 22
+  } = options;
 
   if (!ip || (!sshPassword && !sshKey)) {
     return res.status(400).json({ success: false, message: 'IP VPS dan Kredensial SSH (Password atau Private Key .pem) wajib diisi!' });
@@ -55,9 +68,13 @@ module.exports = async function handler(req, res) {
   const updateDisabled = isEnabled(disableWindowsUpdate);
   const crashRebootDisabled = isEnabled(disableCrashReboot);
   const policyPatchSnippet = buildWindowsPolicyPatchSnippet({ disableWindowsUpdate: updateDisabled, disableCrashReboot: crashRebootDisabled });
+  const accessPatchSnippet = buildWindowsAccessPatchSnippet({ ...options, ...notification });
 
   // Background script to deploy on remote VPS
   const runnerScript = `#!/usr/bin/env bash
+set -eu
+trap 'echo "[RDP_INSTALL_FAILED]"' ERR
+umask 077
 export DEBIAN_FRONTEND=noninteractive
 LOG_FILE="/var/log/rdp_install.log"
 exec 1>> "$LOG_FILE"
@@ -67,8 +84,6 @@ echo "====================================="
 echo "WINDOWS AUTO INSTALLER v8.2"
 echo "====================================="
 echo "OS dipilih : ${osData.name}"
-echo "Username   : ${rdpUser}"
-echo "Password   : ${rdpPassword}"
 echo "RDP Port   : ${rdpPort}"
 echo "SSH Port   : ${sshPort}"
 echo "IP VPS     : ${ip}"
@@ -97,14 +112,15 @@ chmod +x reinstall.sh
 echo "[✓] reinstall.sh berhasil didownload"
 ${policyPatchSnippet}
 ${gpuPatchSnippet}
+${accessPatchSnippet}
 DISK_DEV=\$(lsblk -dn -o NAME,TYPE | grep -E 'disk' | head -n1 | awk '{print \$1}')
 echo "[*] Disk terdeteksi: /dev/\$DISK_DEV"
 echo "[*] Menjalankan instalasi Windows..."
 echo "🚀 Running Windows installer..."
 
 USE_ISO=false
-if [ -n "${targetIso}" ]; then
-  HTTP_CODE=\$(curl -sIL -o /dev/null -w "%{http_code}" "${targetIso}" || echo "000")
+if [ -n ${shellQuote(targetIso)} ]; then
+  HTTP_CODE=\$(curl -sIL -o /dev/null -w "%{http_code}" ${shellQuote(targetIso)} || echo "000")
   if [ "\$HTTP_CODE" = "200" ] || [ "\$HTTP_CODE" = "206" ] || [ "\$HTTP_CODE" = "302" ]; then
     USE_ISO=true
   fi
@@ -112,19 +128,19 @@ fi
 
 if [ "\$USE_ISO" = "true" ]; then
   bash reinstall.sh windows \
-    --iso="${targetIso}" \
-    --image-name="${targetFallback}" \
-    --username="${rdpUser}" \
-    --password="${rdpPassword}" \
-    --rdp-port="${rdpPort}" \
+    --iso=${shellQuote(targetIso)} \
+    --image-name=${shellQuote(targetFallback)} \
+    --username=${shellQuote(rdpUser)} \
+    --password=${shellQuote(rdpPassword)} \
+    --rdp-port=${shellQuote(rdpPort)} \
     --allow-ping
 else
   bash reinstall.sh windows \
-    --image-name="${targetFallback}" \
+    --image-name=${shellQuote(targetFallback)} \
     --lang=en-us \
-    --username="${rdpUser}" \
-    --password="${rdpPassword}" \
-    --rdp-port="${rdpPort}" \
+    --username=${shellQuote(rdpUser)} \
+    --password=${shellQuote(rdpPassword)} \
+    --rdp-port=${shellQuote(rdpPort)} \
     --allow-ping
 fi
 
@@ -149,7 +165,7 @@ reboot
     conn.on('ready', () => {
       // Create script and trigger in detached background nohup
       const encodedScript = Buffer.from(runnerScript).toString('base64');
-      const startCmd = `echo "${encodedScript}" | base64 -d > /root/run_rdp.sh && chmod +x /root/run_rdp.sh && > /var/log/rdp_install.log && (nohup /bin/bash /root/run_rdp.sh < /dev/null > /dev/null 2>&1 &) && echo "LAUNCHED"`;
+      const startCmd = `umask 077; echo "${encodedScript}" | base64 -d > /root/run_rdp.sh && chmod 700 /root/run_rdp.sh && > /var/log/rdp_install.log && (nohup /bin/bash /root/run_rdp.sh < /dev/null > /dev/null 2>&1 &) && echo "LAUNCHED"`;
 
       conn.exec(startCmd, (err, stream) => {
         if (err) {
@@ -163,7 +179,8 @@ reboot
         stream.on('close', () => {
           clearTimeout(timeout);
           conn.end();
-          resolve(output);
+          if (output.includes('LAUNCHED')) resolve(output);
+          else reject(new Error('Peluncuran installer gagal.'));
         });
       });
     });
@@ -201,19 +218,19 @@ reboot
         sshPort: Number(sshPort) || 22,
         sshUser: (sshUser || 'root').trim(),
         osName: osData.name,
-        rdpUser,
-        rdpPassword,
         rdpPort: Number(rdpPort) || 3389,
         enableGpu: gpuActive,
         disableWindowsUpdate: updateDisabled,
         disableCrashReboot: crashRebootDisabled,
+        enableSsh,
+        windowsSshPort,
         startedAt: Date.now()
       }
     });
   } catch (err) {
     return res.status(500).json({
       success: false,
-      message: 'Gagal terhubung ke VPS: ' + (err.message || 'Unknown SSH Error')
+      message: 'Gagal menjalankan installer. Periksa IP, port, dan kredensial SSH VPS.'
     });
   }
 };
