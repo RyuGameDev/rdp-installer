@@ -27,7 +27,7 @@ bash scripts/windows_installer.sh
 ```
 Atau mode satu baris otomatis:
 ```bash
-bash scripts/windows_installer.sh --os 1 --pass Ryudevpro --port 3389 -y
+bash scripts/windows_installer.sh --os 1 --pass ryudev --port 3389 -y
 ```
 
 ---

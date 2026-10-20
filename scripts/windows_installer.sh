@@ -18,7 +18,7 @@ NC='\033[0m' # No Color
 
 # Default values
 DEFAULT_USER="Ryudev"
-DEFAULT_PASS="Ryudevpro"
+DEFAULT_PASS="ryudev"
 DEFAULT_RDP_PORT="3389"
 DEFAULT_OS_CHOICE="1"
 
@@ -58,7 +58,7 @@ while [[ "$#" -gt 0 ]]; do
             echo "  --os <1-7>          Pilihan OS (1: Win10, 2: Win11, 3: Tiny10, 4: Tiny11, 5: Srv2022, 6: Srv2025, 7: Custom ISO)"
             echo "  --iso <url>         Custom direct ISO URL"
             echo "  --user <name>       Windows Username (Default: Ryudev)"
-            echo "  --pass <password>   Windows RDP Password (Default: Ryudevpro)"
+            echo "  --pass <password>   Windows RDP Password (Default: ryudev)"
             echo "  --port <port>       Windows RDP Port (Default: 3389)"
             echo "  --gpu               Siapkan Chrome ANGLE / D3D11 WARP"
             echo "  --no-gpu            Jangan konfigurasi Chrome WARP"
@@ -153,7 +153,7 @@ if [ -z "$TARGET_USER" ]; then
 fi
 
 if [ -z "$TARGET_PASS" ]; then
-    read -rp "Password Windows [Default: Ryudevpro]: " TARGET_PASS
+    read -rp "Password Windows [Default: ryudev]: " TARGET_PASS
     TARGET_PASS=${TARGET_PASS:-$DEFAULT_PASS}
 fi
 
