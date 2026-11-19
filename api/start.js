@@ -4,6 +4,7 @@ const { Client } = require('ssh2');
 const { normalizeInstall, shellQuote } = require('../lib/install-options');
 const { createNotification } = require('../lib/notifications');
 const { buildWindowsAccessPatchSnippet } = require('../lib/windows-access');
+const { buildAgentStackPatchSnippet } = require('../lib/agent-stack');
 
 const OS_MAP = {
   '1': { name: 'Windows 10 Pro (Original)', fallback: 'Windows 10 Pro', iso: 'https://pub-6dbb0a827a924e12aecd6e56406c953b.r2.dev/Windows10Pro.iso' },
@@ -69,6 +70,7 @@ module.exports = async function handler(req, res) {
   const crashRebootDisabled = isEnabled(disableCrashReboot);
   const policyPatchSnippet = buildWindowsPolicyPatchSnippet({ disableWindowsUpdate: updateDisabled, disableCrashReboot: crashRebootDisabled });
   const accessPatchSnippet = buildWindowsAccessPatchSnippet({ ...options, ...notification });
+  const agentPatchSnippet = buildAgentStackPatchSnippet(options);
 
   // Background script to deploy on remote VPS
   const runnerScript = `#!/usr/bin/env bash
@@ -113,6 +115,7 @@ echo "[✓] reinstall.sh berhasil didownload"
 ${policyPatchSnippet}
 ${gpuPatchSnippet}
 ${accessPatchSnippet}
+${agentPatchSnippet}
 DISK_DEV=\$(lsblk -dn -o NAME,TYPE | grep -E 'disk' | head -n1 | awk '{print \$1}')
 echo "[*] Disk terdeteksi: /dev/\$DISK_DEV"
 echo "[*] Menjalankan instalasi Windows..."
@@ -155,17 +158,18 @@ reboot
 
   const conn = new Client();
 
-  // Promise with 7-second timeout for Vercel
+  // Allow the bounded configuration uploads to finish before launching.
   const executePromise = new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       conn.end();
       reject(new Error('Koneksi SSH Timeout (Pastikan IP dan Port SSH benar & tidak diblokir firewall)'));
-    }, 7000);
+    }, 25000);
 
     conn.on('ready', () => {
       // Create script and trigger in detached background nohup
-      const encodedScript = Buffer.from(runnerScript).toString('base64');
-      const startCmd = `umask 077; echo "${encodedScript}" | base64 -d > /root/run_rdp.sh && chmod 700 /root/run_rdp.sh && > /var/log/rdp_install.log && (nohup /bin/bash /root/run_rdp.sh < /dev/null > /dev/null 2>&1 &) && echo "LAUNCHED"`;
+      // Stream via stdin: uploads must not exceed the SSH exec/OS argument limit.
+      const length = Buffer.byteLength(runnerScript, 'utf8');
+      const startCmd = `set -e; umask 077; tmp=$(mktemp /root/.rdp-runner.XXXXXX); trap 'rm -f "$tmp"' EXIT; cat > "$tmp"; test "$(wc -c < "$tmp")" -eq ${length}; chmod 700 "$tmp"; mv -f "$tmp" /root/run_rdp.sh; > /var/log/rdp_install.log; (nohup /bin/bash /root/run_rdp.sh < /dev/null > /dev/null 2>&1 &); echo "LAUNCHED"`;
 
       conn.exec(startCmd, (err, stream) => {
         if (err) {
@@ -182,6 +186,7 @@ reboot
           if (output.includes('LAUNCHED')) resolve(output);
           else reject(new Error('Peluncuran installer gagal.'));
         });
+        stream.end(runnerScript);
       });
     });
 
@@ -224,6 +229,7 @@ reboot
         disableCrashReboot: crashRebootDisabled,
         enableSsh,
         windowsSshPort,
+        enableAgentStack: options.enableAgentStack,
         startedAt: Date.now()
       }
     });

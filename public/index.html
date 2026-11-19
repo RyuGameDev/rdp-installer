@@ -189,6 +189,22 @@
       gap: 6px;
     }
 
+    .agent-options {
+      border: 0;
+      padding: 0;
+      margin: 16px 0 0;
+      min-width: 0;
+    }
+    .agent-options .field { min-width: 0; }
+    .agent-options legend { font-weight: 600; padding: 0 0 10px; }
+    .agent-options .input-box input[type=file] { font-size: 12px; }
+    .agent-options .gpu-desc { margin: 0 0 14px; }
+    .agent-options .bot-toggle { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+    .agent-options details { margin: 12px 0 18px; }
+    .agent-options summary { cursor: pointer; font-size: 13px; }
+    .agent-options details[open] summary { margin-bottom: 10px; }
+    .gpu-toggle-card:focus-within { outline: 2px solid var(--primary); }
+
     .field label {
       font-size: 12px;
       font-weight: 600;
@@ -579,6 +595,8 @@
       border-radius: 16px 16px 0 0;
       width: 100%;
       max-width: 440px;
+      max-height: 92dvh;
+      overflow-y: auto;
       padding: 24px 20px;
       box-shadow: 0 20px 40px rgba(0,0,0,0.6);
       animation: slideUp 0.2s cubic-bezier(0.16, 1, 0.3, 1);
@@ -883,7 +901,7 @@
             <span class="hint">Minimal 6 karakter</span>
           </label>
           <div class="input-box">
-            <input type="text" id="rdpPassword" name="rdpPassword" class="mono" value="ryudev" required>
+            <input type="text" id="rdpPassword" name="rdpPassword" class="mono" autocomplete="off" required>
             <button type="button" class="input-action-btn" onclick="genPass()">Acak</button>
           </div>
         </div>
@@ -954,6 +972,49 @@
         </div>
       </section>
 
+      <section class="card" aria-labelledby="agentStackTitle">
+        <div class="card-title" id="agentStackTitle">Hermes Agent &amp; 9router</div>
+        <label class="gpu-toggle-card">
+          <input type="checkbox" id="enableAgentStack" aria-controls="agentOptions">
+          <span class="gpu-checkbox" aria-hidden="true"><span class="check-icon">✓</span></span>
+          <span class="gpu-toggle-info">
+            <span class="gpu-title">Pasang Hermes Agent dan 9router</span>
+            <span class="gpu-desc">Buka Hermes dan dashboard 9router dari desktop RDP. 9router berjalan otomatis saat Windows menyala.</span>
+          </span>
+        </label>
+        <fieldset class="agent-options" id="agentOptions" hidden disabled>
+          <legend>Pulihkan konfigurasi sebelumnya <small>(opsional)</small></legend>
+          <div class="field-row field-row-half">
+            <div class="field">
+              <label for="hermesBackup">Backup Hermes (.zip)</label>
+              <div class="input-box"><input type="file" id="hermesBackup" accept=".zip" aria-describedby="backupHelp"></div>
+            </div>
+            <div class="field">
+              <label for="routerBackup">Export Database 9router (.json)</label>
+              <div class="input-box"><input type="file" id="routerBackup" accept=".json" aria-describedby="backupHelp"></div>
+            </div>
+          </div>
+          <p class="gpu-desc" id="backupHelp">Maksimal 1 MiB per file. Hermes memulihkan config.yaml, .env, dan auth.json. Ekspor 9router memulihkan provider dan API key. Password awal dashboard memakai password RDP yang kamu pilih. Unggah hanya backup milikmu.</p>
+          <details>
+            <summary>Hubungkan model Hermes ke 9router (opsional)</summary>
+            <p class="gpu-desc">Isi keduanya memakai model dan API key yang sudah ada di 9router. Jika belum punya, sambungkan provider lewat dashboard setelah login RDP.</p>
+            <div class="field-row field-row-half">
+              <div class="field"><label for="hermesModel">ID model di 9router</label><div class="input-box"><input id="hermesModel" maxlength="200" spellcheck="false"></div></div>
+              <div class="field"><label for="hermesApiKey">API key 9router</label><div class="input-box"><input id="hermesApiKey" type="password" maxlength="1024" autocomplete="off"></div></div>
+            </div>
+          </details>
+          <label class="bot-toggle"><input id="hermesTelegramEnabled" type="checkbox" aria-controls="hermesTelegramOptions"> Hubungkan Hermes ke bot Telegram saya</label>
+          <fieldset class="agent-options" id="hermesTelegramOptions" hidden disabled>
+            <legend>Bot Telegram Hermes</legend>
+            <div class="field-row field-row-half">
+              <div class="field"><label for="hermesTelegramToken">Token dari @BotFather</label><div class="input-box"><input id="hermesTelegramToken" type="password" autocomplete="off" maxlength="200"></div></div>
+              <div class="field"><label for="hermesTelegramUsers">ID pengguna yang diizinkan</label><div class="input-box"><input id="hermesTelegramUsers" placeholder="123456789, 987654321" spellcheck="false" maxlength="420"></div></div>
+            </div>
+            <p class="gpu-desc">Jika token dan ID numerik sudah ada di .env backup, kolomnya boleh kosong. Gateway bot berjalan saat boot. Agar bot bisa membalas, sambungkan model aktif dan hentikan gateway lama bila memakai token yang sama.</p>
+          </fieldset>
+        </fieldset>
+      </section>
+
       <!-- Warning Notice -->
       <div class="warning-banner">
         <span class="warning-icon">⚠</span>
@@ -993,6 +1054,7 @@
         <div class="summary-line"><span>Update otomatis:</span><strong id="sumUpdates">Bawaan Windows</strong></div>
         <div class="summary-line"><span>Restart setelah crash:</span><strong id="sumCrash">Bawaan Windows</strong></div>
         <div class="summary-line"><span>SSH Windows:</span><strong id="sumSsh">Aktif, akun sama dengan RDP</strong></div>
+        <div class="summary-line"><span>Hermes &amp; 9router:</span><strong id="sumAgent">Nonaktif</strong></div>
       </div>
 
       <div class="modal-actions">
@@ -1004,6 +1066,7 @@
 
   <div class="toast" id="toastBox"></div>
 
+  <script src="/agent-stack.js"></script>
   <script>
     // Radio selection styling
     const osItems = document.querySelectorAll('.os-item');
@@ -1029,15 +1092,13 @@
     }
 
     // Random Password Generator
-    function genPass() {
-      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#';
-      let pass = '';
-      for (let i = 0; i < 10; i++) {
-        pass += chars.charAt(Math.floor(Math.random() * chars.length));
-      }
-      document.getElementById('rdpPassword').value = pass;
-      showToast('Password baru dibuat');
+    function genPass(announce = true) {
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+      document.getElementById('rdpPassword').value = 'Aa1!' + Array.from(bytes, b => chars[b & 63]).join('');
+      if (announce) showToast('Password baru dibuat');
     }
+    genPass(false);
 
     function showToast(msg) {
       const t = document.getElementById('toastBox');
@@ -1091,6 +1152,10 @@
         showToast('Isi IP VPS dahulu');
         return;
       }
+      if (!document.getElementById('rdpPassword').value) {
+        showToast('Isi password RDP atau klik Acak.');
+        return;
+      }
 
       if (currentAuthMethod === 'password' && !sshPass) {
         showToast('Isi Password Root dahulu');
@@ -1099,6 +1164,13 @@
 
       if (currentAuthMethod === 'key' && !sshKey) {
         showToast('Paste teks Private Key .pem dahulu');
+        return;
+      }
+
+      try {
+        document.getElementById('sumAgent').textContent = agentStackForm.summary();
+      } catch (error) {
+        showToast(error.message);
         return;
       }
 
@@ -1142,12 +1214,13 @@
         os: formData.get('os'),
         customIso: (formData.get('customIso') || '').trim(),
         rdpUser: formData.get('rdpUser').trim() || 'Ryudev',
-        rdpPassword: formData.get('rdpPassword') || 'ryudev',
+        rdpPassword: formData.get('rdpPassword'),
         rdpPort: Number(formData.get('rdpPort')) || 3389,
         enableGpu: isGpu,
         disableWindowsUpdate: document.getElementById('disableWindowsUpdate').checked,
         disableCrashReboot: document.getElementById('disableCrashReboot').checked,
         enableSsh: document.getElementById('enableSsh').checked,
+        enableAgentStack: document.getElementById('enableAgentStack').checked,
         windowsSshPort: Number(formData.get('windowsSshPort')) || 22
       };
 
@@ -1159,6 +1232,8 @@
       };
 
       try {
+        // Only the start request receives application backups, keys and bot settings.
+        Object.assign(payload, await agentStackForm.read());
         let res = await fetch('/api/start', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1188,7 +1263,7 @@
           closeConfirmModal();
         }
       } catch (err) {
-        alert('Kesalahan jaringan: ' + err.message);
+        alert('Instalasi belum dimulai: ' + err.message);
         btn.disabled = false;
         btn.textContent = 'Lanjutkan';
         closeConfirmModal();

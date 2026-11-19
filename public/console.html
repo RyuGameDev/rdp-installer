@@ -733,6 +733,12 @@
         note.textContent = 'Pengaturan yang diminta saat startup: ' + selected.join(' ') + ' Hasilnya belum diverifikasi melalui RDP.';
         document.getElementById('rdpCard').appendChild(note);
       }
+      if (sessionData.enableAgentStack) {
+        const note = document.createElement('div');
+        note.className = 'rdp-note';
+        note.textContent = 'Setup Hermes dan 9router dijadwalkan. Dari RDP, cek %LOCALAPPDATA%\\RdpInstaller\\AgentStack\\status.json. Setelah selesai, buka shortcut 9router dan panduan Hermes-9router-README di desktop.';
+        document.getElementById('rdpCard').appendChild(note);
+      }
       if (sessionData.enableGpu) {
         const note = document.createElement('div');
         note.className = 'rdp-note';

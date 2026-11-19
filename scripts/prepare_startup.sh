@@ -28,6 +28,15 @@ case "$COMPONENT" in
         LOG_FILE=windows_access_install.log
         PS_ARGS=-Unattended
         ;;
+    agent-stack)
+        MARKER=RDP_AGENT_STACK
+        # The initial payload includes uploads. Stage it inside Windows' protected config directory.
+        PS_FILE=Windows/System32/config/rdp-configure_agent_stack.ps1
+        PS_BATCH_PATH='%SystemRoot%\System32\config\rdp-configure_agent_stack.ps1'
+        BAT_FILE=windows-agent-stack.bat
+        LOG_FILE=agent_stack_install.log
+        PS_ARGS=-Unattended
+        ;;
     *) echo '[ERROR] Komponen startup tidak dikenal.' >&2; exit 1 ;;
 esac
 [ -s "$REINSTALL_FILE" ] && [ -s "$PAYLOAD_FILE" ] || { echo '[ERROR] File installer atau payload tidak ditemukan.' >&2; exit 1; }
@@ -57,11 +66,17 @@ while IFS= read -r line || [ -n "$line" ]; do
         cat <<'EOF_STARTUP_INJECTION' >> "$TMP_FILE"
 EOF_PATCH_START
     printf '    # %s_PAYLOAD: bundled locally.\n' "$MARKER"
-    printf '    cat <<\047EOF_RDP_STARTUP_PS1\047 > "$os_dir/%s"\n' "$PS_FILE"
+    if [ "$COMPONENT" = agent-stack ]; then
+        printf '    rdp_agent_path="$os_dir/%s"\n' "$PS_FILE"
+        printf '%s\n' '    if command -v get_path_in_correct_case >/dev/null; then rdp_agent_path=$(get_path_in_correct_case "$rdp_agent_path") || exit 1; fi'
+        printf '    cat <<\047EOF_RDP_STARTUP_PS1\047 > "$rdp_agent_path"\n'
+    else
+        printf '    cat <<\047EOF_RDP_STARTUP_PS1\047 > "$os_dir/%s"\n' "$PS_FILE"
+    fi
     cat "$PAYLOAD_FILE"
     printf '\nEOF_RDP_STARTUP_PS1\n'
     printf '    cat <<\047EOF_STARTUP_BAT\047 > "$os_dir/%s"\n' "$BAT_FILE"
-    printf '@echo off\npowershell.exe -ExecutionPolicy RemoteSigned -NoLogo -NoProfile -NonInteractive -File "%%~dp0%s" %s > "%%SystemDrive%%\\%s" 2>&1\n' "$PS_FILE" "$PS_ARGS" "$LOG_FILE"
+    printf '@echo off\npowershell.exe -ExecutionPolicy RemoteSigned -NoLogo -NoProfile -NonInteractive -File "%s" %s > "%%SystemDrive%%\\%s" 2>&1\n' "${PS_BATCH_PATH:-%~dp0$PS_FILE}" "$PS_ARGS" "$LOG_FILE"
     cat <<'EOF_BATCH_END'
 set "setup_exit=%errorlevel%"
 if not "%setup_exit%"=="0" exit /b %setup_exit%

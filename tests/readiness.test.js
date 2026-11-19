@@ -54,14 +54,15 @@ test('defaults and explicit opt-outs apply equally to backend requests; reject s
   assert.equal(shellQuote("x'$(whoami)`test`"), "'x'\\''$(whoami)`test`'");
 });
 
-test('notification ticket is authenticated, expires, hides the password, and uses only server configuration', () => {
+test('notification ticket is authenticated, expires and contains no credentials', () => {
   const env = { TELEGRAM_BOT_TOKEN:'123456:abcdefghijklmnopqrstuvwxyz_123', TELEGRAM_CHAT_ID:'-10012345', PUBLIC_BASE_URL:'https://example.test' };
   const settings = notificationSettings(env);
   const notification = createNotification(normalizeInstall(body), env);
   assert.equal(notification.notifyUrl,'https://example.test/api/notify-ready');
   assert.doesNotMatch(notification.notifyTicket,/testing!123|RyuTest|abcdefghijklmnopqrstuvwxyz/);
   const job = readNotificationTicket(notification.notifyTicket,settings);
-  assert.equal(job.rdpPassword,body.rdpPassword);
+  assert.equal(job.rdpPassword,undefined);
+  assert.equal(job.rdpUser,undefined);
   const data = Buffer.from(notification.notifyTicket,'base64url');
   data[30] ^= 1;
   assert.throws(() => readNotificationTicket(data.toString('base64url'),settings));
@@ -95,7 +96,7 @@ test('Telegram callback rejects invalid tickets and waits for verified RDP befor
   assert.doesNotMatch(JSON.stringify(res),/testing!123|RyuTest/);
 });
 
-test('Telegram sends credentials only to the configured chat and does not expose upstream failures', async () => {
+test('admin notification contains status without user credentials, even for an old ticket', async () => {
   let request;
   const notifications = load('lib/notifications.js',{},{
     AbortSignal, fetch:async(url,options)=>{request={url,body:JSON.parse(options.body)};return {ok:true,json:async()=>({ok:true})};}
@@ -107,7 +108,7 @@ test('Telegram sends credentials only to the configured chat and does not expose
   assert.match(request.body.text,/OS: Windows 10 Pro \(Original\)/);
   assert.match(request.body.text,/Spesifikasi: CPU: 4 vCPU \| RAM: 8 GB RAM \| Storage: 80 GB/);
   assert.match(request.body.text,/192\.0\.2\.10:3390/);
-  assert.match(request.body.text,/testing!123/);
+  assert.doesNotMatch(request.body.text,/testing!123|RyuTest|password|username|private key/i);
   assert.equal(request.body.protect_content,true);
 });
 
@@ -212,5 +213,6 @@ test('console keeps credentials empty until verified readiness and scrolls only 
   assert.equal(ui.elements.get('rdpPass').textContent,'-');
   assert.doesNotMatch(ui.html,/ram-notice-banner|notice-icon/);
   const form=fs.readFileSync(path.join(root,'public/index.html'),'utf8');
-  assert.doesNotMatch(form,/telegram|bot.?token|chat.?id/i);
+  assert.match(form,/hermesTelegramToken/);
+  assert.doesNotMatch(form,/TELEGRAM_BOT_TOKEN|TELEGRAM_CHAT_ID|notifyTicket/);
 });

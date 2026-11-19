@@ -2,7 +2,6 @@ const express = require('express');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
-const { normalizeInstall } = require('./lib/install-options');
 const { checkRdpReady } = require('./lib/rdp-ready');
 
 const envPath = path.join(__dirname, '.env');
@@ -12,8 +11,13 @@ const startHandler = require('./api/start');
 const pollHandler = require('./api/poll');
 const app = express();
 const jobs = new Map();
-app.use(express.json({ limit: '128kb' }));
+app.use(express.json({ limit: '3mb' }));
 app.use(express.urlencoded({ extended: true, limit: '128kb' }));
+app.use((error, req, res, next) => {
+  if (error.type === 'entity.too.large') return res.status(413).json({success:false, message:'Upload terlalu besar. Maksimal 1 MiB per backup.'});
+  if (error.type === 'entity.parse.failed') return res.status(400).json({success:false, message:'Format permintaan tidak valid.'});
+  return next(error);
+});
 app.use(express.static(path.join(__dirname, 'public')));
 app.get('/api/gpu-script', require('./api/gpu-script'));
 app.get('/api/windows-policy-script', require('./api/windows-policy-script'));
@@ -28,6 +32,7 @@ function jobState(job) {
     enableSsh: job.options.enableSsh, windowsSshPort: job.options.windowsSshPort,
     disableWindowsUpdate: job.options.disableWindowsUpdate,
     disableCrashReboot: job.options.disableCrashReboot, startTime: job.startTime,
+    enableAgentStack: job.options.enableAgentStack,
     elapsedSeconds: Math.floor((Date.now() - job.startTime) / 1000),
     logsCount: 0, latestLog: null
   };
@@ -60,12 +65,10 @@ async function startLocal(req, res) {
       if (!data.success) return res.json(data);
       const id = crypto.randomUUID().replaceAll('-', '');
       const job = {
-        id, options: normalizeInstall(req.body), osName: data.data.osName,
+        id, options: { ...data.data, rdpUser: String(req.body.rdpUser || 'Ryudev').trim(),
+          rdpPassword: String(req.body.rdpPassword ?? 'ryudev') }, osName: data.data.osName,
         status: 'CONNECTING', startTime: Date.now(), clients: new Set()
       };
-      // Initial Linux access credentials are unnecessary once the runner starts.
-      delete job.options.sshKey;
-      delete job.options.sshPassword;
       jobs.set(id, job);
       const timer = setInterval(async () => {
         await refreshJob(job);

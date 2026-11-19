@@ -9,6 +9,8 @@ const { spawnSync } = require('node:child_process');
 const { buildGpuPatchSnippet, getGpuScript } = require('../lib/gpu-setup');
 const { buildWindowsPolicyPatchSnippet, getWindowsPolicyScript, isEnabled } = require('../lib/windows-policy');
 const { buildWindowsAccessPatchSnippet } = require('../lib/windows-access');
+const { buildAgentStackPatchSnippet } = require('../lib/agent-stack');
+const { normalizeInstall } = require('../lib/install-options');
 
 const root = path.resolve(__dirname, '..');
 const shell = process.env.TEST_SH || (process.platform === 'win32' ? 'C:/Program Files/Git/usr/bin/dash.exe' : '/bin/sh');
@@ -110,8 +112,11 @@ function loadApi(captured) {
     exec(command, callback) {
       captured.push(command);
       const stream = new EventEmitter();
+      stream.end = input => {
+        captured.push(input);
+        queueMicrotask(() => { stream.emit('data', Buffer.from('LAUNCHED')); stream.emit('close'); });
+      };
       callback(null, stream);
-      queueMicrotask(() => { stream.emit('data', Buffer.from('LAUNCHED')); stream.emit('close'); });
     }
   }
   const module = { exports: {} };
@@ -132,8 +137,8 @@ for (const enabled of [false, true]) for (const updates of [false, true]) for (c
     assert.equal(response.data.enableGpu, enabled);
     assert.equal(response.data.disableWindowsUpdate, updates);
     assert.equal(response.data.disableCrashReboot, crash);
-    const encoded = captured[0].match(/echo "([A-Za-z0-9+/=]+)"/)[1];
-    const runner = Buffer.from(encoded, 'base64').toString('utf8');
+    assert.ok(captured[0].includes('cat > "$tmp"'));
+    const runner = captured[1];
     assert.equal(runner.includes('Chrome ANGLE / D3D11 WARP configuration'), enabled);
     assert.equal(runner.includes('function Set-RdpWindowsPolicy'), updates || crash);
     assert.doesNotMatch(runner, /raw\.githubusercontent\.com\/RyuGameDev/);
@@ -165,11 +170,11 @@ test('form defaults enable update policy and SSH, and submits actual choices', a
   for (const updates of [false, true]) for (const crash of [false, true]) for (const ssh of [false, true]) {
     let request, session;
     const fields = { ip:'192.0.2.10', sshUser:'root', sshPort:'22', sshPassword:'test-only', os:'1', rdpUser:'test', rdpPassword:'test-only', rdpPort:'3389', windowsSshPort:'2222' };
-    const elements = { btnConfirmSubmit:{}, installForm:{}, enableGpu:{checked:false}, disableWindowsUpdate:{checked:updates}, disableCrashReboot:{checked:crash}, enableSsh:{checked:ssh} };
+    const elements = { btnConfirmSubmit:{}, installForm:{}, enableGpu:{checked:false}, enableAgentStack:{checked:false}, disableWindowsUpdate:{checked:updates}, disableCrashReboot:{checked:crash}, enableSsh:{checked:ssh} };
     await vm.runInNewContext('(' + submit + ')()', {
       FormData: class { get(name) { return fields[name] || ''; } },
       document: { getElementById(id) { return elements[id]; }, querySelector() { return {textContent:'Windows 10 Pro'}; } },
-      currentAuthMethod:'password', sessionStorage:{setItem(key,value) { session=JSON.parse(value); }},
+      currentAuthMethod:'password', agentStackForm:{read:async()=>({enableAgentStack:false})}, sessionStorage:{setItem(key,value) { session=JSON.parse(value); }},
       window:{location:{}}, fetch:async (url, options) => { request=JSON.parse(options.body); return {status:200,json:async()=>({success:true})}; },
       alert(message) { throw new Error(message); }
     });
@@ -201,7 +206,7 @@ test('Express routes use the same detached installer and honor choices', async (
   });
   for (const enableGpu of [false, true]) for (const disableWindowsUpdate of [false, true]) for (const disableCrashReboot of [false, true]) {
     await routes.get('/api/install')({ method:'POST', body: { ip: '192.0.2.10', sshPassword: 'test-only', enableGpu, disableWindowsUpdate, disableCrashReboot } }, { setHeader() {}, status() {return this;}, json(data) { assert.equal(data.success, true); } });
-    const runner = Buffer.from(captured.at(-1).match(/echo "([A-Za-z0-9+/=]+)"/)[1], 'base64').toString('utf8');
+    const runner = captured.at(-1);
     assert.equal(runner.includes(buildGpuPatchSnippet()), enableGpu);
     assert.equal(runner.includes('function Set-RdpWindowsPolicy'), disableWindowsUpdate || disableCrashReboot);
     assert.doesNotMatch(runner, /raw\.githubusercontent\.com\/RyuGameDev/);
@@ -264,4 +269,35 @@ test('SSH and encrypted callback configuration survive both shell layers without
   assert.equal(config.notifyTicket, 'test-ticket');
   assert.doesNotMatch(payload, /TELEGRAM_BOT_TOKEN|api\.telegram\.org/);
   assert.equal(buildWindowsAccessPatchSnippet({enableSsh:false}), '');
+});
+
+test('large backup travels on stdin and survives the Windows startup hook without exposing it in the response', async t => {
+  const dir = fixture(t, original);
+  const db = {settings:{},providerConnections:[],modelAliases:{sample:'x'.repeat(180000)}};
+  const options = {ip:'192.0.2.10',sshPassword:'dummy-linux',rdpUser:'test',rdpPassword:"fixture $&' test",
+    routerBackup:{name:'9router.json',base64:Buffer.from(JSON.stringify(db)).toString('base64')},enableAgentStack:true};
+  const captured = [];
+  let response;
+  await loadApi(captured)({method:'POST',body:options}, {
+    setHeader(){},status(code){assert.equal(code,200);return this;},json(data){response=data;}
+  });
+  assert.equal(response.data.enableAgentStack,true);
+  assert.doesNotMatch(JSON.stringify(response),/dummy-linux|fixture|routerBackup|hermesFiles/);
+  const [command, runner] = captured;
+  assert.ok(command.length < 1024 && runner.length > 180000);
+  assert.ok(command.includes(' -eq ' + Buffer.byteLength(runner) + ';'));
+  const snippet = buildAgentStackPatchSnippet(normalizeInstall(options));
+  assert.ok(runner.includes(snippet));
+  fs.writeFileSync(path.join(dir,'bundle.sh'),snippet);
+  run(dir,'sh bundle.sh');
+  run(dir,'sh ' + quote(patcher(dir)) + ' initrd/trans.sh');
+  const protectedDir = path.join(dir,'windows/Windows/System32/config');
+  fs.mkdirSync(protectedDir,{recursive:true});
+  run(dir,'os_dir=' + quote(unixPath(path.join(dir,'windows'))) + '; export os_dir; sh initrd/trans.sh');
+  const script = fs.readFileSync(path.join(protectedDir,'rdp-configure_agent_stack.ps1'),'utf8');
+  const config = JSON.parse(script.match(/\$AgentStackConfiguration = @'\n(.*)\n'@/)[1]);
+  assert.equal(config.rdpPassword,options.rdpPassword);
+  assert.deepEqual(JSON.parse(Buffer.from(config.routerBackup,'base64')).modelAliases, db.modelAliases);
+  assert.ok(fs.readFileSync(path.join(dir,'windows/windows-agent-stack.bat'),'utf8').includes('%SystemRoot%\\System32\\config\\rdp-configure_agent_stack.ps1'));
+  assert.equal(buildAgentStackPatchSnippet({enableAgentStack:false}),'');
 });

@@ -114,7 +114,7 @@ Log/konfigurasi tugas berada di `%ProgramData%\RdpInstaller\Access`, dengan ACL 
 
 ## Notifikasi admin Telegram
 
-Telegram tidak ditampilkan di form atau console. Konfigurasi satu bot dan satu penerima tetap disimpan di environment backend. Salin `.env.example` menjadi `.env` untuk server lokal (Node 20.12+), lalu isi:
+Notifikasi status instalasi memakai satu bot dan chat admin di environment backend. Salin `.env.example` menjadi `.env` untuk server lokal (Node 20.12+), lalu isi:
 
 ```dotenv
 TELEGRAM_BOT_TOKEN=
@@ -124,14 +124,29 @@ PUBLIC_BASE_URL=https://rdp-installer.vercel.app
 
 `TELEGRAM_CHAT_ID` berupa ID numerik chat pribadi/grup. Admin perlu membuka percakapan dengan bot terlebih dahulu, atau menambahkan bot ke grup tujuan. Jangan memasukkan token ke Git; `.env` sudah diabaikan. Pada Vercel, isi variabel yang sama di **Project Settings → Environment Variables → Production**, kemudian redeploy. File `.env` lokal tidak ikut dipush. `PUBLIC_BASE_URL` harus menunjuk origin HTTPS publik backend itu sendiri; Vercel juga dapat memakai domain production yang disediakannya.
 
-Jika kedua variabel Telegram kosong, instalasi tetap berjalan tanpa notifikasi. Jika hanya salah satu diisi atau formatnya salah, peluncuran ditolak sebelum VPS diubah. API tidak menerima pilihan bot/penerima dari form.
+Jika kedua variabel kosong, notifikasi admin nonaktif. Jika hanya salah satu diisi atau formatnya salah, peluncuran ditolak sebelum VPS diubah. Token bot pribadi Hermes di form hanya digunakan oleh gateway pada VPS pilihan pengguna.
 
-Windows menerima tiket terenkripsi yang berlaku tujuh hari. Token bot dan Chat ID tidak dikirim ke VPS atau browser. Setelah setup Windows selesai, tugas mengirim tiket ke `/api/notify-ready`; backend memeriksa RDP dari luar VPS sebelum mengirim pesan berisi host, port, username, dan password ke chat admin. SSH juga diperiksa dengan login akun yang sama; pesan menyebutkan bila SSH belum terverifikasi. Tugas ini tetap bekerja walau tab web ditutup atau VPS restart.
+Windows menerima tiket status terenkripsi yang berlaku tujuh hari. Setelah setup, tugas melaporkan status service SSH lokal dan backend memeriksa koneksi RDP dari luar VPS. Pesan admin memuat alamat, port, OS, spesifikasi dan ID instalasi. Kredensial login tetap tersedia di console pengguna setelah RDP siap. Form web membuat password awal acak yang bisa diganti sebelum deploy.
 
-Tanda terima tersimpan di VPS agar kiriman yang sudah dikonfirmasi tidak diulang pada boot berikutnya. Jika respons jaringan hilang setelah Telegram menerima pesan, percobaan ulang masih dapat menghasilkan pesan duplikat; ID instalasi di pesan membantu mengenalinya. Rotasi token bot membatalkan tiket lama. Bot API tidak memberikan enkripsi end-to-end untuk pesan kredensial; batasi akses ke chat admin.
+Tanda terima tersimpan di VPS agar kiriman yang sudah dikonfirmasi tidak diulang pada boot berikutnya. Jika respons jaringan hilang sesudah Telegram menerima pesan, pesan duplikat mungkin muncul dengan ID instalasi yang sama. Rotasi token bot membatalkan tiket lama.
+
+## Hermes Agent, 9router dan bot Telegram
+
+Di form web, centang **Pasang Hermes Agent dan 9router** untuk instalasi Windows baru. Pilih salah satu backup, keduanya, atau biarkan kosong. Masing-masing upload maksimal **1 MiB**. Di situs produksi, file dikirim melalui HTTPS ke backend dan diteruskan melalui SSH ke VPS yang dipilih. Gunakan backup milik sendiri karena file dapat memuat token dan akses provider.
+
+- **Hermes** menerima ZIP dari `hermes backup` atau ZIP konfigurasi kecil. File `config.yaml`, `.env`, dan `auth.json` harus berada di root atau satu folder di dalam ZIP. Total ketiganya setelah diekstrak maksimal 1 MiB. Riwayat, skill, dan database sesi berada di luar cakupan pemulihan ini.
+- **9router** menerima JSON dari **Export Database**. Provider, alias model, combo, dan API key beserta aturan aksesnya dipulihkan lewat API impor resmi. Dashboard memakai password awal RDP dan mendengarkan pada `127.0.0.1:20128`. Setelah migrasi, cloud sync dan tunnel bisa diaktifkan kembali sendiri melalui dashboard.
+- **Bot pribadi Hermes** diaktifkan dengan centang **Hubungkan Hermes ke bot Telegram saya**. Masukkan token dari @BotFather dan ID numerik pengguna yang boleh mengaksesnya. Kolom yang kosong memakai `TELEGRAM_BOT_TOKEN` atau `TELEGRAM_ALLOWED_USERS` dari `.env` backup. Pilihan bot mengganti aturan akses Telegram lama dengan daftar ID tersebut. Hentikan gateway lama jika memindahkan token yang sama, lalu kirim `/start` dari akun yang diizinkan. [Panduan Telegram Hermes](https://hermes-agent.nousresearch.com/docs/user-guide/messaging/telegram).
+- **Model** bisa berasal dari konfigurasi Hermes lama. Untuk memakai 9router pada VPS baru, isi ID model dan API key 9router yang sudah valid. Untuk instalasi kosong, buka dashboard 9router dari desktop RDP, hubungkan provider dan buat API key. Kemudian jalankan `hermes model` di PowerShell baru, pilih endpoint kustom `http://127.0.0.1:20128/v1`, lalu isi key dan model tersebut. Bot memerlukan provider aktif untuk membalas.
+
+Setup berjalan setelah Windows membuat akun RDP. Node 22.23.5, 9router 0.5.119 dan installer Hermes v0.23.2 menggunakan unduhan yang diperiksa checksumnya. Installer Hermes memasang CLI dan gateway tanpa driver browser dan computer use yang opsional. 9router dan gateway yang dipilih berjalan di bawah akun RDP saat boot. Jika password Windows kemudian berubah, perbarui kredensial tugas `RdpInstaller-9router` dan, bila ada, `RdpInstaller-Hermes` di Task Scheduler.
+
+Lihat `%LOCALAPPDATA%\RdpInstaller\AgentStack\status.json` dan log pada folder yang sama untuk mengecek setup dari RDP. Desktop mendapat shortcut **9router** dan panduan **Hermes-9router-README.txt**. Status RDP dan status setup aplikasi diperiksa secara terpisah. [Hermes untuk Windows](https://hermes-agent.nousresearch.com/docs/user-guide/windows-native) · [9router](https://github.com/decolua/9router).
 
 ## Validasi lokal
 
 `npm test` menjalankan tes hook shell, opsi backend, log publik, tiket notifikasi, socket RDP/TLS tiruan, dan perilaku console. Jalankan `tests/windows-access.test.ps1` dengan Windows PowerShell 5.1 untuk menguji konfigurasi SSH, penolakan MSI unsigned, retry, dan tanda terima memakai service/network mock. Tes tidak memasang OpenSSH, mengubah service laptop, atau menginstal ulang VPS.
+
+Tes Node juga memeriksa backup, pengaturan Telegram, dan pemisahan data sesi browser. Jalankan `tests/agent-stack-windows.test.ps1` untuk memeriksa tugas startup serta pemulihan profil. Tes integrasi opsional `tests/agent-router-smoke.ps1 -RuntimeDirectory <folder-staging>` memakai Node di `node-v22.23.5-win-x64` dan paket terpasang di `router/node_modules/9router`. Tes membuka instance loopback sementara, mengimpor data dummy, me-restart proses, lalu memeriksa aturan API key hasil ekspor.
 
 Referensi: [OpenSSH Microsoft](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse), [konfigurasi server SSH](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh-server-configuration), [Telegram Bot API](https://core.telegram.org/bots/api#sendmessage).

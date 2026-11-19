@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node --test tests/gpu-setup.test.js tests/readiness.test.js"
+    "test": "node --test tests/gpu-setup.test.js tests/readiness.test.js tests/agent-stack.test.js"
   },
   "keywords": ["vps", "windows", "rdp", "installer", "alpine", "netboot", "ssh"],
   "author": "RyuDev",
@@ -14,6 +14,7 @@
   "dependencies": {
     "cors": "^2.8.5",
     "express": "^4.21.2",
-    "ssh2": "^1.16.0"
+    "ssh2": "^1.16.0",
+    "yaml": "2.9.1"
   }
 }

@@ -135,12 +135,12 @@ function Get-RdpSystemSpecs {
 }
 
 function Invoke-RdpReadyCallback {
-    param($Configuration, [string]$Receipt)
+    param($Configuration, [string]$Receipt, [bool]$SshServiceReady = $false)
     if (Test-Path -LiteralPath $Receipt) { return $true }
     if (-not $Configuration.notifyTicket) { return $true }
     if (-not (Test-RdpWindowsSetupReady -Configuration $Configuration)) { return $false }
     try {
-        $body = @{ ticket = $Configuration.notifyTicket }
+        $body = @{ ticket = $Configuration.notifyTicket; sshServiceReady = $SshServiceReady }
         $specs = Get-RdpSystemSpecs
         if ($specs) { $body.specs = $specs }
         $result = Invoke-RestMethod -Method Post -Uri $Configuration.notifyUrl -ContentType 'application/json' -Body (
@@ -175,7 +175,7 @@ function Invoke-RdpAccessWorker {
             Write-Output 'Konfigurasi SSH belum berhasil; tugas akan mencoba lagi.'
         }
     }
-    $notified = Invoke-RdpReadyCallback -Configuration $Configuration -Receipt (Join-Path $Directory 'ready-reported.flag')
+    $notified = Invoke-RdpReadyCallback -Configuration $Configuration -Receipt (Join-Path $Directory 'ready-reported.flag') -SshServiceReady ($Configuration.enableSsh -and $sshDone)
     if ($sshDone -and $notified) {
         Unregister-ScheduledTask -TaskName 'RdpInstaller-ConfigureAccess' -Confirm:$false -ErrorAction SilentlyContinue
     }

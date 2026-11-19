@@ -1,6 +1,5 @@
 const { notificationSettings, readNotificationTicket, sendReadyNotification } = require('../lib/notifications');
 const { checkRdpReady } = require('../lib/rdp-ready');
-const { checkWindowsSsh } = require('../lib/windows-ssh');
 
 module.exports = async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -14,7 +13,7 @@ module.exports = async function handler(req, res) {
     return res.status(403).json({ success: false });
   }
   if (!await checkRdpReady(job.ip, job.rdpPort)) return res.status(200).json({ ready: false });
-  const sshReady = job.enableSsh ? await checkWindowsSsh(job, 2200) : false;
+  const sshReady = job.enableSsh && req.body?.sshServiceReady === true;
   const specs = (req.body?.specs && typeof req.body.specs === 'object') ? req.body.specs : null;
   try {
     await sendReadyNotification(job, settings, sshReady, specs);
