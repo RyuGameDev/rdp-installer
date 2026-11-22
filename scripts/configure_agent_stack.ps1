@@ -1,10 +1,9 @@
 param(
     [switch]$Unattended,
-    [ValidateSet('Bootstrap','Setup','Router','Hermes')][string]$Mode = 'Bootstrap'
+    [ValidateSet('Bootstrap','Setup','WebUI','Tunnel','Access','CodexLogin','GoogleLogin')][string]$Mode = 'Bootstrap'
 )
 
 $AgentStackConfiguration = $null # RDP_AGENT_STACK_CONFIGURATION
-$script:AgentRouterPort = 20128
 
 function Write-AgentJson($Path, $Value) {
     [IO.File]::WriteAllText($Path, ($Value | ConvertTo-Json -Depth 100 -Compress), (New-Object Text.UTF8Encoding($false)))
@@ -64,149 +63,175 @@ function Invoke-AgentHermes([string[]]$Arguments, $Directory, $LogName = 'hermes
     Invoke-AgentProcess $command[0] (@($command | Select-Object -Skip 1) + $Arguments) $installRoot (Join-Path $Directory $LogName)
 }
 
-function Restore-AgentHermes($Configuration, $Directory) {
+function Get-AgentPython {
+    . (Join-Path $env:HERMES_WEBUI_AGENT_DIR 'scripts\desktop-update\runtime.ps1')
+    $command = @(Get-HermesRuntimeCommand -InstallRoot $env:HERMES_WEBUI_AGENT_DIR)
+    if ((Split-Path -Leaf $command[0]) -notin @('python.exe','python3.exe')) { throw 'Interpreter Hermes tidak ditemukan.' }
+    return $command[0]
+}
+
+function Set-AgentEnvironment {
+    $env:HERMES_HOME = Join-Path $env:LOCALAPPDATA 'hermes'
+    $env:HERMES_WEBUI_AGENT_DIR = Join-Path $env:HERMES_HOME 'hermes-agent'
+    $env:HERMES_WEBUI_STATE_DIR = Join-Path $env:HERMES_HOME 'webui'
+    $env:ANTIGRAVITY_COMMAND = Join-Path $env:LOCALAPPDATA 'agy\bin\agy.exe'
+    $env:ANTIGRAVITY_ACCOUNTS_DIR = Join-Path $env:HERMES_HOME 'antigravity-accounts'
+    $env:ANTIGRAVITY_ACCOUNTS_FILE = Join-Path $env:HERMES_HOME 'antigravity-accounts.json'
+    $env:PATH = (Split-Path $env:ANTIGRAVITY_COMMAND) + ';' + (Join-Path $env:HERMES_HOME 'bin') + ';' + [Environment]::GetEnvironmentVariable('Path','User') + ';' + $env:PATH
+    $env:PYTHONUTF8 = '1'
+}
+
+function Restore-AgentHermes($Configuration, $Directory, $Bootstrap) {
     $marker = Join-Path $Directory 'hermes-configured.flag'
-    if (Test-Path -LiteralPath $marker) { return }
-    foreach ($file in $Configuration.hermesFiles) {
-        if ($file.name -cnotin @('config.yaml','.env','auth.json')) { throw 'Nama file backup tidak valid.' }
-        $destination = Join-Path $env:HERMES_HOME $file.name
-        $previous = $destination + '.before-rdp-restore'
-        if ((Test-Path -LiteralPath $destination) -and -not (Test-Path -LiteralPath $previous)) { Copy-Item -LiteralPath $destination -Destination $previous }
-        [IO.File]::WriteAllBytes($destination, [Convert]::FromBase64String($file.base64))
-    }
-    [IO.File]::WriteAllText($marker, 'configured')
-}
-
-function Set-AgentRouterEnvironment($Directory) {
-    $stored = [IO.File]::ReadAllText((Join-Path $Directory 'router-secrets.dpapi')) | ConvertTo-SecureString
-    $settings = (New-Object Net.NetworkCredential('', $stored)).Password | ConvertFrom-Json
-    foreach ($property in $settings.PSObject.Properties) { [Environment]::SetEnvironmentVariable($property.Name, [string]$property.Value, 'Process') }
-    $env:DATA_DIR = Join-Path $env:APPDATA '9router'
-    $env:HOSTNAME = '127.0.0.1'
-    $env:PORT = [string]$script:AgentRouterPort
-    $env:NODE_ENV = 'production'
-    $env:AUTH_COOKIE_SECURE = 'false'
-    $env:BASE_URL = 'http://127.0.0.1:' + $env:PORT
-    $package = Join-Path $Directory 'router\node_modules\9router'
-    $env:NODE_PATH = (Join-Path $env:DATA_DIR 'runtime\node_modules') + ';' + (Join-Path $package 'app\node_modules')
-    return $package
-}
-
-function Start-AgentRouter($Directory) {
-    $package = Set-AgentRouterEnvironment $Directory
-    $appDirectory = Join-Path $package 'app'
-    $entry = Join-Path $appDirectory 'custom-server.js'
-    if (-not (Test-Path -LiteralPath $entry)) { $entry = Join-Path $appDirectory 'server.js' }
-    return Start-AgentProcess (Join-Path $Directory 'node-v22.23.5-win-x64\node.exe') @('--max-old-space-size=1536',$entry) $appDirectory (Join-Path $Directory '9router')
-}
-
-function Restore-AgentRouter($Configuration, $Directory) {
-    $marker = Join-Path $Directory 'router-restored.flag'
-    if (Test-Path -LiteralPath $marker) { return }
-    $server = Start-AgentRouter $Directory
+    if (-not $Configuration.hasBackup -or (Test-Path -LiteralPath $marker)) { return }
+    $temp = Join-Path $Directory 'restore.zip'
     try {
-        $loggedIn = $false
-        for ($attempt = 0; $attempt -lt 60; $attempt++) {
-            if ($server.HasExited) { throw '9router berhenti sebelum restore.' }
-            # Send the dashboard password and backup only to the process we started.
-            $ownedListener = Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort $script:AgentRouterPort -State Listen -OwningProcess $server.Id -ErrorAction SilentlyContinue
-            if (-not $ownedListener) { Start-Sleep -Seconds 2; continue }
-            try {
-                $login = Invoke-RestMethod -Method Post -Uri ($env:BASE_URL + '/api/auth/login') -ContentType 'application/json; charset=utf-8' `
-                    -Body ([Text.Encoding]::UTF8.GetBytes((@{password=$Configuration.rdpPassword} | ConvertTo-Json -Compress))) -SessionVariable routerSession -TimeoutSec 5 -MaximumRedirection 0
-                if ($login.success) { $loggedIn = $true; break }
-            } catch { }
-            Start-Sleep -Seconds 2
-        }
-        if (-not $loggedIn) { throw '9router belum siap menerima restore.' }
-        if ($Configuration.routerBackup) {
-            $body = [Convert]::FromBase64String($Configuration.routerBackup)
-            $result = Invoke-RestMethod -Method Post -Uri ($env:BASE_URL + '/api/settings/database') -ContentType 'application/json; charset=utf-8' `
-                -Body $body -WebSession $routerSession -TimeoutSec 60 -MaximumRedirection 0
-            if (-not $result.success) { throw 'Restore 9router belum berhasil.' }
-        }
-        [IO.File]::WriteAllText($marker, 'initialized')
+        [IO.File]::Copy((Join-Path $Bootstrap 'profile.zip'), $temp, $true)
+        $tool = Join-Path $Directory 'hermes_profile.py'
+        [IO.File]::WriteAllText($tool, @'
+# RDP_PROFILE_PYTHON
+'@)
+        Invoke-AgentProcess (Get-AgentPython) @($tool,'complete',$temp,$env:HERMES_HOME) $Directory (Join-Path $Directory 'restore-prepare')
+        Invoke-AgentHermes @('import',$temp,'--force') $Directory 'restore-profile'
+        Invoke-AgentProcess (Get-AgentPython) @($tool,'relocate',$env:HERMES_HOME) $Directory (Join-Path $Directory 'restore-accounts')
+        [IO.File]::WriteAllText($marker,'restored')
     } finally {
-        if (-not $server.HasExited) { $server.Kill(); $server.WaitForExit() }
-        $server.Dispose()
+        if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) }
     }
 }
 
-function New-AgentSecret {
-    $bytes = New-Object byte[] 32
-    $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
-    try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
-    return [Convert]::ToBase64String($bytes)
+function Set-AgentDashboardPassword($Directory) {
+    $secretFile = Join-Path $Directory 'dashboard.dpapi'
+    if (-not [IO.File]::Exists($secretFile)) {
+        $bytes = New-Object byte[] 24
+        $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+        try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+        $secret = ConvertTo-SecureString ([Convert]::ToBase64String($bytes)) -AsPlainText -Force
+        [IO.File]::WriteAllText($secretFile, (ConvertFrom-SecureString $secret))
+    }
+    $secret = ConvertTo-SecureString ([IO.File]::ReadAllText($secretFile))
+    $env:HERMES_WEBUI_PASSWORD = (New-Object Net.NetworkCredential('', $secret)).Password
 }
 
-function Save-AgentRouterSecrets($Directory, $DashboardPassword) {
-    $path = Join-Path $Directory 'router-secrets.dpapi'
-    if (Test-Path -LiteralPath $path) { return }
-    $json = @{INITIAL_PASSWORD=$DashboardPassword;JWT_SECRET=(New-AgentSecret);API_KEY_SECRET=(New-AgentSecret);MACHINE_ID_SALT=(New-AgentSecret)} | ConvertTo-Json -Compress
-    $secret = ConvertTo-SecureString -String $json -AsPlainText -Force
-    [IO.File]::WriteAllText($path, (ConvertFrom-SecureString $secret))
+function Set-DashboardTls($Directory, $Address) {
+    $tool = Join-Path $Directory 'hermes_tls.py'
+    [IO.File]::WriteAllText($tool,@'
+# RDP_TLS_PYTHON
+'@)
+    # Activate the pinned Agent's managed Python packages for cryptography.
+    $program = "import os,runpy,sys;sys.path.insert(0,os.environ['HERMES_WEBUI_AGENT_DIR']);import hermes_bootstrap;sys.argv=sys.argv[1:];runpy.run_path(sys.argv[0],run_name='__main__')"
+    Invoke-AgentProcess (Get-AgentPython) @('-c',$program,$tool,$Directory,$Address) $Directory (Join-Path $Directory 'tls')
+    $env:HERMES_WEBUI_TLS_CERT = Join-Path $Directory 'dashboard.crt'
+    $env:HERMES_WEBUI_TLS_KEY = Join-Path $Directory 'dashboard.key'
 }
 
-function Install-AgentStack($Configuration, $Directory) {
+function Install-AgentStack($Configuration, $Directory, $Bootstrap) {
     $marker = Join-Path $Directory 'setup-complete.flag'
     if (Test-Path -LiteralPath $marker) { return }
-    Set-AgentStatus $Directory 'installing' 'node'
-    $nodeArchive = Join-Path $Directory 'node.zip'
-    $nodeDirectory = Join-Path $Directory 'node-v22.23.5-win-x64'
-    $nodeMarker = Join-Path $Directory 'node-installed.flag'
-    if (-not (Test-Path -LiteralPath $nodeMarker)) {
-        Get-AgentDownload 'https://nodejs.org/dist/v22.23.5/node-v22.23.5-win-x64.zip' $nodeArchive '4a191082e9706866830379d577d2cc8a50c776fcd9436a8d061b063ed0d9a0e3'
-        Expand-Archive -LiteralPath $nodeArchive -DestinationPath $Directory -Force
-        if ((& (Join-Path $nodeDirectory 'node.exe') --version) -ne 'v22.23.5') { throw 'Runtime Node tidak sesuai.' }
-        [IO.File]::WriteAllText($nodeMarker, 'v22.23.5')
-    }
-    $env:PATH = $nodeDirectory + ';' + $env:PATH
-    $env:DATA_DIR = Join-Path $env:APPDATA '9router'
-    $routerMarker = Join-Path $Directory 'router-installed.flag'
-    Set-AgentStatus $Directory 'installing' '9router'
-    if (-not (Test-Path -LiteralPath $routerMarker)) {
-        $archive = Join-Path $Directory '9router-0.5.119.tgz'
-        $hash = ([BitConverter]::ToString([Convert]::FromBase64String('3u78lwsp1+xAE0MffPE/tomgzOg01zmqWAWGlzH4lWxdePjDdH5vhER7YOJsKDjmrvR1IDPbd5Vct2zHXGgyew=='))).Replace('-','')
-        Get-AgentDownload 'https://registry.npmjs.org/9router/-/9router-0.5.119.tgz' $archive $hash 'SHA512'
-        Invoke-AgentProcess (Join-Path $nodeDirectory 'node.exe') @((Join-Path $nodeDirectory 'node_modules\npm\bin\npm-cli.js'),'install','--prefix',(Join-Path $Directory 'router'),'--no-audit','--no-fund',$archive) $Directory (Join-Path $Directory 'npm-install')
-        $pkg = Get-Content -LiteralPath (Join-Path $Directory 'router\node_modules\9router\package.json') -Raw | ConvertFrom-Json
-        if ($pkg.version -ne '0.5.119') { throw 'Versi 9router tidak sesuai.' }
-        [IO.File]::WriteAllText($routerMarker, '0.5.119')
-    }
-    Save-AgentRouterSecrets $Directory $Configuration.rdpPassword
+    Set-AgentEnvironment
     Set-AgentStatus $Directory 'installing' 'hermes'
     $hermesMarker = Join-Path $Directory 'hermes-installed.flag'
-    if (-not (Test-Path -LiteralPath $hermesMarker)) {
+    if (-not [IO.File]::Exists($hermesMarker)) {
         $installer = Join-Path $Directory 'hermes-install.ps1'
         $commit = 'ae2a81ccc00e9b7c06301523e5bb09608397149c'
         Get-AgentDownload ('https://raw.githubusercontent.com/NousResearch/hermes-agent/' + $commit + '/scripts/install.ps1') $installer '9bd2c1402427414a2ac9a3c3f33c66d78073ba81bb2d15634c13a52e9615d2d7'
-        Invoke-AgentProcess "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" @('-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',$installer,'-NonInteractive','-Commit',$commit,'-HermesHome',$env:HERMES_HOME,'-InstallDir',(Join-Path $env:HERMES_HOME 'hermes-agent'),'-SkipBrowser','-SkipComputerUse') $Directory (Join-Path $Directory 'hermes-install')
+        Invoke-AgentProcess "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" @('-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',$installer,'-NonInteractive','-Commit',$commit,'-HermesHome',$env:HERMES_HOME,'-InstallDir',$env:HERMES_WEBUI_AGENT_DIR,'-SkipBrowser','-SkipComputerUse') $Directory (Join-Path $Directory 'hermes-install')
         Invoke-AgentHermes @('--version') $Directory
-        [IO.File]::WriteAllText($hermesMarker, 'v0.23.2')
+        [IO.File]::WriteAllText($hermesMarker,'v0.23.2')
     }
-    Set-AgentStatus $Directory 'configuring' 'hermes-profile'
-    Restore-AgentHermes $Configuration $Directory
-    Set-AgentStatus $Directory 'configuring' '9router-database'
-    Restore-AgentRouter $Configuration $Directory
+    Set-AgentStatus $Directory 'restoring' 'profile'
+    Restore-AgentHermes $Configuration $Directory $Bootstrap
+    Set-AgentStatus $Directory 'installing' 'webui'
+    $webCommit = 'ff60081cadd9587a6e7e48a1e9daf898b502a88a'
+    $webRoot = Join-Path $Directory ('hermes-webui-' + $webCommit)
+    $webLibs = Join-Path $Directory 'webui-libs'
+    $webMarker = Join-Path $Directory 'webui-installed.flag'
+    if (-not [IO.File]::Exists($webMarker)) {
+        $archive = Join-Path $Directory 'webui.zip'
+        Get-AgentDownload ('https://codeload.github.com/nesquena/hermes-webui/zip/' + $webCommit) $archive '0249b07d571186c8189d592efc0b2c0930da1e2ab5286d2f982b60eb136620c6'
+        Expand-Archive -LiteralPath $archive -DestinationPath $Directory -Force
+        # The Agent ships ruamel.yaml; the WebUI imports the PyYAML package separately.
+        $yamlWheel = Join-Path $Directory 'pyyaml.zip'
+        Get-AgentDownload 'https://files.pythonhosted.org/packages/23/20/bb6982b26a40bb43951265ba29d4c246ef0ff59c9fdcdf0ed04e0687de4d/pyyaml-6.0.3-cp314-cp314-win_amd64.whl' $yamlWheel '4a2e8cebe2ff6ab7d1050ecd59c25d4c8bd7e6f400f5f82b96557ac0abafd0ac'
+        Expand-Archive -LiteralPath $yamlWheel -DestinationPath $webLibs -Force
+        $env:PYTHONPATH = $webLibs
+        $probe = "import os,sys;sys.path.insert(0,os.environ['HERMES_WEBUI_AGENT_DIR']);import hermes_bootstrap,yaml,cryptography"
+        Invoke-AgentProcess (Get-AgentPython) @('-c',$probe) $webRoot (Join-Path $Directory 'webui-dependencies')
+        [IO.File]::WriteAllText($webMarker,$webCommit)
+    }
+    Set-AgentStatus $Directory 'installing' 'oauth'
+    $agyMarker = Join-Path $Directory 'antigravity-installed.flag'
+    if (-not [IO.File]::Exists($agyMarker)) {
+        [IO.Directory]::CreateDirectory((Split-Path $env:ANTIGRAVITY_COMMAND)) | Out-Null
+        Get-AgentDownload 'https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.14-5302690847260672/windows-x64/cli_windows_x64.exe' $env:ANTIGRAVITY_COMMAND '785548b23242ec9112759bb4b525d94a3d4d2e9868e5cedb9ea34e5ce01dbb00abf5de66c41d8f4903e8a4379445f685483f999ece91867bfbd9d4812760d835' 'SHA512'
+        Invoke-AgentHermes @('plugins','install','https://github.com/himanusia/hermes-antigravity-multiaccount','--ref','72612839f89496afd6a65ee58c8c2e9588e800dd','--enable','--force') $Directory 'antigravity-plugin'
+        [IO.File]::WriteAllText($agyMarker,'installed')
+    }
+    Set-AgentDashboardPassword $Directory
+    $settings = @{access=$Configuration.access;port=$Configuration.port;ip=$Configuration.ip;webRoot=$webRoot}
     $desktop = [Environment]::GetFolderPath('DesktopDirectory','Create')
-    [IO.File]::WriteAllText((Join-Path $desktop '9router.url'), "[InternetShortcut]`r`nURL=http://127.0.0.1:20128/dashboard`r`n")
-    $instructions = @'
-Hermes + 9router
+    if ($Configuration.access -eq 'tunnel') {
+        Set-AgentStatus $Directory 'installing' 'cloudflared'
+        Get-AgentDownload 'https://github.com/cloudflare/cloudflared/releases/download/2026.11.1/cloudflared-windows-amd64.exe' (Join-Path $Directory 'cloudflared.exe') '341deda3db5ec498a0482254d6c38c0b7cf01a30c37bb5dd95d2216d08955e35'
+        $credsPath = Join-Path $Directory 'tunnel.json'
+        Write-AgentJson $credsPath $Configuration.tunnel.credentials
+        $id = $Configuration.tunnel.credentials.TunnelID
+        $cfConfig = Join-Path $Directory 'cloudflared.yml'
+        Write-AgentJson $cfConfig @{tunnel=$id;'credentials-file'=$credsPath;ingress=@(@{hostname=$Configuration.tunnel.hostname;service=('http://127.0.0.1:' + $Configuration.port)},@{service='http_status:404'})}
+        Invoke-AgentProcess (Join-Path $Directory 'cloudflared.exe') @('tunnel','--config',$cfConfig,'ingress','validate') $Directory (Join-Path $Directory 'tunnel-validate')
+        $url = 'https://' + $Configuration.tunnel.hostname
+    } else {
+        Set-DashboardTls $Directory $Configuration.ip
+        $url = 'https://' + $Configuration.ip + ':' + $Configuration.port
+    }
+    Write-AgentJson (Join-Path $Directory 'webui.json') $settings
+    [IO.File]::WriteAllText((Join-Path $desktop 'Hermes WebUI.url'), "[InternetShortcut]" + [Environment]::NewLine + 'URL=' + $url)
+    # Only the RDP owner can decrypt the dashboard password on this Windows installation.
+    $worker = Join-Path $Bootstrap 'worker.ps1'
+    $shell = New-Object -ComObject WScript.Shell
+    foreach ($item in @(@{name='Akses Hermes';mode='Access'},@{name='Tambah akun Codex';mode='CodexLogin'},@{name='Tambah akun Antigravity';mode='GoogleLogin'})) {
+        $link = $shell.CreateShortcut((Join-Path $desktop ($item.name + '.lnk')))
+        $link.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+        $link.Arguments = '-NoProfile -NoExit -File "' + $worker + '" -Mode ' + $item.mode
+        $link.Save()
+    }
+    [IO.File]::WriteAllText((Join-Path $Directory 'dashboard-url.txt'),$url)
+    [IO.File]::WriteAllText($marker,'configured')
+    Set-AgentStatus $Directory 'configured' 'webui'
+}
 
-Buka shortcut 9router di desktop. Password awal dashboard sama dengan password RDP.
-Jika belum punya backup, hubungkan provider dan buat API key di 9router.
-Di PowerShell baru, jalankan hermes model untuk memilih provider dan model.
-Untuk 9router, pilih endpoint kustom http://127.0.0.1:20128/v1 lalu isi API key dan ID model.
-Jika memilih bot Telegram, buka bot itu dari akun yang diizinkan dan kirim /start.
-Hentikan gateway lama bila memindahkan token bot yang sama.
-
-Lihat status.json dan log di %LOCALAPPDATA%\RdpInstaller\AgentStack.
-RdpInstaller-9router dan gateway opsional RdpInstaller-Hermes memakai akun RDP.
-Jika password Windows berubah, perbarui password tugas di Task Scheduler.
-'@
-    [IO.File]::WriteAllText((Join-Path $desktop 'Hermes-9router-README.txt'), $instructions)
-    Set-AgentStatus $Directory 'installed' 'applications'
-    [IO.File]::WriteAllText($marker, 'installed')
+function Start-AgentWebUI($Directory) {
+    $config = Get-Content -LiteralPath (Join-Path $Directory 'webui.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    Set-AgentEnvironment
+    Set-AgentDashboardPassword $Directory
+    $env:HERMES_WEBUI_PORT = [string]$config.port
+    $env:HERMES_WEBUI_HOST = '127.0.0.1'
+    if ($config.access -eq 'direct') {
+        Set-DashboardTls $Directory $config.ip
+        $env:HERMES_WEBUI_HOST = '0.0.0.0'
+    }
+    $env:HERMES_WEBUI_PYTHON = Get-AgentPython
+    $env:PYTHONPATH = Join-Path $Directory 'webui-libs'
+    $env:HERMES_WEBUI_SSE_CHUNKED = '1'
+    $process = Start-AgentProcess $env:HERMES_WEBUI_PYTHON @((Join-Path $config.webRoot 'server.py')) $config.webRoot (Join-Path $Directory 'webui')
+    try {
+        $scheme = if ($config.access -eq 'direct') { 'https' } else { 'http' }
+        # Probe /health from the RDP user's Python. In direct mode trust only the local certificate.
+        $probe = "import os,ssl,sys,urllib.request,json;ctx=ssl.create_default_context(cafile=os.environ['HERMES_WEBUI_TLS_CERT']) if sys.argv[1].startswith('https:') else None;r=urllib.request.urlopen(sys.argv[1],context=ctx,timeout=3);assert r.status == 200"
+        $url = $scheme + '://127.0.0.1:' + $config.port + '/health'
+        $ready = $false
+        for ($i=0; $i -lt 45 -and -not $process.HasExited; $i++) {
+            $listener = Get-NetTCPConnection -LocalPort $config.port -State Listen -OwningProcess $process.Id -ErrorAction SilentlyContinue
+            if ($listener) {
+                try { Invoke-AgentProcess $env:HERMES_WEBUI_PYTHON @('-c',$probe,$url) $Directory (Join-Path $Directory 'health'); $ready=$true; break } catch {}
+            }
+            Start-Sleep -Seconds 2
+        }
+        if (-not $ready) { throw 'Dashboard belum siap.' }
+        Set-AgentStatus $Directory 'running' 'webui'
+        $process.WaitForExit()
+        throw 'Dashboard telah berhenti.'
+    } finally { if (-not $process.HasExited) { $process.Kill() }; $process.Dispose() }
 }
 
 function Register-AgentUserTasks($Configuration, $Directory) {
@@ -216,14 +241,21 @@ function Register-AgentUserTasks($Configuration, $Directory) {
     if (-not $user -or -not $user.Enabled) { return }
     Protect-AgentDirectory $Directory $user.SID.Value
     # The user can delete their one-time input but cannot change the SYSTEM task's code or directory.
-    $inputPath = Join-Path $Directory 'configuration.json'
-    $acl = Get-Acl -LiteralPath $inputPath
-    $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($user.SID, 'Delete', 'Allow')))
-    Set-Acl -LiteralPath $inputPath -AclObject $acl
+    foreach ($name in @('configuration.json','profile.zip')) {
+        $inputPath = Join-Path $Directory $name
+        if ([IO.File]::Exists($inputPath)) {
+            $acl = Get-Acl -LiteralPath $inputPath
+            $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($user.SID, 'Delete', 'Allow')))
+            Set-Acl -LiteralPath $inputPath -AclObject $acl
+        }
+    }
+    if ($Configuration.access -eq 'direct' -and -not (Get-NetFirewallRule -Name 'RdpInstaller-Hermes-WebUI' -ErrorAction SilentlyContinue)) {
+        New-NetFirewallRule -Name 'RdpInstaller-Hermes-WebUI' -DisplayName 'Hermes WebUI HTTPS' -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Configuration.port -Profile Any | Out-Null
+    }
     $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
     $triggers = @((New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 2)))
-    $tasks = @(@{Name='9router';Mode='Router'})
-    if ($Configuration.gatewayEnabled) { $tasks += @{Name='Hermes';Mode='Hermes'} }
+    $tasks = @(@{Name='Hermes-WebUI';Mode='WebUI'})
+    if ($Configuration.access -eq 'tunnel') { $tasks += @{Name='Hermes-Tunnel';Mode='Tunnel'} }
     $tasks += @{Name='AgentSetup';Mode='Setup'}
     foreach ($task in $tasks) {
         $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument ('-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' + (Join-Path $Directory 'worker.ps1') + '" -Mode ' + $task.Mode)
@@ -242,6 +274,14 @@ if ($MyInvocation.InvocationName -ne '.') {
         if ($Unattended) {
             if (-not $AgentStackConfiguration) { throw 'Konfigurasi belum disertakan.' }
             Protect-AgentDirectory $bootstrap
+            if ($AgentStackConfiguration.hasBackup) {
+                $sourceZip = Join-Path (Split-Path -Parent $PSCommandPath) 'rdp-hermes-profile.zip'
+                $stagedZip = Join-Path $bootstrap 'profile.zip'
+                if ([IO.File]::Exists($sourceZip)) {
+                    [IO.File]::Copy($sourceZip,$stagedZip,$true)
+                    [IO.File]::Delete($sourceZip)
+                } elseif (-not [IO.File]::Exists($stagedZip)) { throw 'Backup belum tersedia.' }
+            }
             Write-AgentJson $configPath $AgentStackConfiguration
             # The scheduled worker contains no embedded secrets.
             $source = [IO.File]::ReadAllText($PSCommandPath)
@@ -252,7 +292,7 @@ if ($MyInvocation.InvocationName -ne '.') {
             $triggers = @((New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 2)))
             Register-ScheduledTask -TaskName 'RdpInstaller-AgentBootstrap' -Action $action -Trigger $triggers -User SYSTEM -RunLevel Highest -Force | Out-Null
             Remove-Item -LiteralPath $PSCommandPath -Force
-            Write-Output 'Setup Hermes dan 9router dijadwalkan setelah Windows selesai.'
+            Write-Output 'Setup Hermes WebUI dijadwalkan setelah Windows selesai.'
         } elseif ($Mode -eq 'Bootstrap') {
             if (-not (Test-Path -LiteralPath (Join-Path $bootstrap 'tasks-created.flag'))) {
                 Register-AgentUserTasks (Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json) $bootstrap
@@ -264,18 +304,45 @@ if ($MyInvocation.InvocationName -ne '.') {
             New-Item -ItemType Directory -Path $directory -Force | Out-Null
             if (-not (Test-Path -LiteralPath (Join-Path $directory 'setup-complete.flag'))) {
                 $env:HERMES_HOME = Join-Path $env:LOCALAPPDATA 'hermes'
-                Install-AgentStack (Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json) $directory
+                Install-AgentStack (Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json) $directory $bootstrap
             }
+            $stagedZip = Join-Path $bootstrap 'profile.zip'
+            if ([IO.File]::Exists($stagedZip)) { [IO.File]::Delete($stagedZip) }
             if (Test-Path -LiteralPath $configPath) { Remove-Item -LiteralPath $configPath -Force }
         } elseif (Test-Path -LiteralPath (Join-Path $directory 'setup-complete.flag')) {
-            if ($Mode -eq 'Router') {
-                $server = Start-AgentRouter $directory
-                $server.WaitForExit()
-                exit 1 # Scheduler retries even if the server exits cleanly.
+            if ($Mode -eq 'WebUI') { Start-AgentWebUI $directory }
+            elseif ($Mode -eq 'Tunnel') {
+                Invoke-AgentProcess (Join-Path $directory 'cloudflared.exe') @('tunnel','--config',(Join-Path $directory 'cloudflared.yml'),'run') $directory (Join-Path $directory 'cloudflared')
+                throw 'Tunnel berhenti.'
+            } elseif ($Mode -eq 'Access') {
+                Set-AgentDashboardPassword $directory
+                Write-Host ('Dashboard: ' + [IO.File]::ReadAllText((Join-Path $directory 'dashboard-url.txt')))
+                Write-Host ('Password dashboard: ' + $env:HERMES_WEBUI_PASSWORD)
+                $fingerprint = Join-Path $directory 'tls.out.log'
+                if ([IO.File]::Exists($fingerprint)) { Write-Host ('SHA-256 sertifikat: ' + [IO.File]::ReadAllText($fingerprint).Trim()) }
             } else {
-                $env:HERMES_HOME = Join-Path $env:LOCALAPPDATA 'hermes'
-                Invoke-AgentHermes @('gateway','run') $directory 'hermes-gateway'
-                exit 1
+                Set-AgentEnvironment
+                . (Join-Path $env:HERMES_WEBUI_AGENT_DIR 'scripts\desktop-update\runtime.ps1')
+                $cmd = @(Get-HermesRuntimeCommand -InstallRoot $env:HERMES_WEBUI_AGENT_DIR)
+                $provider = if ($Mode -eq 'CodexLogin') { 'openai-codex' } else { 'antigravity-subscription-directsdk' }
+                $cliArgs = @($cmd | Select-Object -Skip 1) + @('auth','add',$provider)
+                $launch = New-Object Diagnostics.ProcessStartInfo
+                $launch.FileName = $cmd[0]
+                $launch.WorkingDirectory = $directory
+                $launch.UseShellExecute = $false
+                if ($Mode -eq 'CodexLogin') { $cliArgs += @('--type','oauth') }
+                else {
+                    $label = (Read-Host 'Label akun Google (contoh pribadi atau kerja)').Trim()
+                    if ($label -notmatch '^[a-zA-Z0-9_](?:[a-zA-Z0-9_-]{0,46}[a-zA-Z0-9_])?$' -or $label -match '^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])$') { throw 'Label akun tidak valid.' }
+                    $cliArgs += @('--label',$label)
+                    # The plugin sets HOME per label. The Windows Google CLI uses USERPROFILE.
+                    $accountHome = Join-Path $env:ANTIGRAVITY_ACCOUNTS_DIR $label
+                    [IO.Directory]::CreateDirectory($accountHome) | Out-Null
+                    $launch.EnvironmentVariables['USERPROFILE'] = $accountHome
+                }
+                $launch.Arguments = ($cliArgs | ForEach-Object { ConvertTo-AgentArgument $_ }) -join ' '
+                $loginProcess = [Diagnostics.Process]::Start($launch)
+                try { $loginProcess.WaitForExit() } finally { $loginProcess.Dispose() }
             }
         }
     } catch {

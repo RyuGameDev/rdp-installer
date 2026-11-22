@@ -271,33 +271,52 @@ test('SSH and encrypted callback configuration survive both shell layers without
   assert.equal(buildWindowsAccessPatchSnippet({enableSsh:false}), '');
 });
 
-test('large backup travels on stdin and survives the Windows startup hook without exposing it in the response', async t => {
+test('Windows startup receives tunnel credentials through SSH stdin only', async t => {
   const dir = fixture(t, original);
-  const db = {settings:{},providerConnections:[],modelAliases:{sample:'x'.repeat(180000)}};
+  const tunnelCredentials = {TunnelID:'d5219318-5661-4136-8d82-973ab8fc1571',AccountTag:'a'.repeat(32),TunnelSecret:Buffer.alloc(32,3).toString('base64')};
   const options = {ip:'192.0.2.10',sshPassword:'dummy-linux',rdpUser:'test',rdpPassword:"fixture $&' test",
-    routerBackup:{name:'9router.json',base64:Buffer.from(JSON.stringify(db)).toString('base64')},enableAgentStack:true};
+    webuiAccess:'tunnel',tunnelHostname:'chat.example.com',tunnelCredentials,enableAgentStack:true};
   const captured = [];
   let response;
-  await loadApi(captured)({method:'POST',body:options}, {
+  await loadApi(captured)({method:'POST',body:options},{
     setHeader(){},status(code){assert.equal(code,200);return this;},json(data){response=data;}
   });
   assert.equal(response.data.enableAgentStack,true);
-  assert.doesNotMatch(JSON.stringify(response),/dummy-linux|fixture|routerBackup|hermesFiles/);
-  const [command, runner] = captured;
-  assert.ok(command.length < 1024 && runner.length > 180000);
-  assert.ok(command.includes(' -eq ' + Buffer.byteLength(runner) + ';'));
-  const snippet = buildAgentStackPatchSnippet(normalizeInstall(options));
+  assert.doesNotMatch(JSON.stringify(response),/dummy-linux|fixture|TunnelSecret/);
+  const [command,runner]=captured;
+  assert.ok(command.length<1024 && command.includes(' -eq '+Buffer.byteLength(runner)+';'));
+  const snippet=buildAgentStackPatchSnippet(normalizeInstall(options));
   assert.ok(runner.includes(snippet));
   fs.writeFileSync(path.join(dir,'bundle.sh'),snippet);
   run(dir,'sh bundle.sh');
-  run(dir,'sh ' + quote(patcher(dir)) + ' initrd/trans.sh');
-  const protectedDir = path.join(dir,'windows/Windows/System32/config');
+  run(dir,'sh '+quote(patcher(dir))+' initrd/trans.sh');
+  const protectedDir=path.join(dir,'windows/Windows/System32/config');
   fs.mkdirSync(protectedDir,{recursive:true});
-  run(dir,'os_dir=' + quote(unixPath(path.join(dir,'windows'))) + '; export os_dir; sh initrd/trans.sh');
-  const script = fs.readFileSync(path.join(protectedDir,'rdp-configure_agent_stack.ps1'),'utf8');
-  const config = JSON.parse(script.match(/\$AgentStackConfiguration = @'\n(.*)\n'@/)[1]);
+  run(dir,'os_dir='+quote(unixPath(path.join(dir,'windows')))+'; export os_dir; sh initrd/trans.sh');
+  const script=fs.readFileSync(path.join(protectedDir,'rdp-configure_agent_stack.ps1'),'utf8');
+  const config=JSON.parse(script.match(/\$AgentStackConfiguration = @'\n(.*)\n'@/)[1]);
   assert.equal(config.rdpPassword,options.rdpPassword);
-  assert.deepEqual(JSON.parse(Buffer.from(config.routerBackup,'base64')).modelAliases, db.modelAliases);
-  assert.ok(fs.readFileSync(path.join(dir,'windows/windows-agent-stack.bat'),'utf8').includes('%SystemRoot%\\System32\\config\\rdp-configure_agent_stack.ps1'));
+  assert.deepEqual(config.tunnel.credentials,tunnelCredentials);
+  assert.ok(script.includes('def complete_marker(') && !script.includes('# RDP_TLS_PYTHON'));
   assert.equal(buildAgentStackPatchSnippet({enableAgentStack:false}),'');
+});
+
+test('profile bytes travel separately through the initrd configs directory and protected Windows staging',t=>{
+  const dir=fixture(t,original);
+  fs.copyFileSync(path.join(root,'scripts/prepare_startup.sh'),path.join(dir,'prepare.sh'));
+  const data=Buffer.alloc(220000,197);
+  fs.writeFileSync(path.join(dir,'source.zip'),data);
+  fs.writeFileSync(path.join(dir,'payload.ps1'),'# fixture');
+  fs.writeFileSync(path.join(dir,'initrd/initrd-network.sh'),'');
+  run(dir,'sh prepare.sh reinstall.sh payload.ps1 agent-stack source.zip');
+  run(dir,'initrd_dir=initrd sh reinstall.sh');
+  assert.deepEqual(fs.readFileSync(path.join(dir,'initrd/configs/rdp-hermes-profile.zip')),data);
+  const trans=fs.readFileSync(path.join(dir,'initrd/trans.sh'),'utf8');
+  assert.ok(trans.includes('cp /configs/rdp-hermes-profile.zip'));
+  // Simulate the installer switching root into Alpine without touching the host's /configs.
+  fs.writeFileSync(path.join(dir,'mounted.sh'),trans.replace('cp /configs/rdp-hermes-profile.zip','cp initrd/configs/rdp-hermes-profile.zip'));
+  const dest=path.join(dir,'windows/Windows/System32/config');
+  fs.mkdirSync(dest,{recursive:true});
+  run(dir,'os_dir=windows sh mounted.sh');
+  assert.deepEqual(fs.readFileSync(path.join(dest,'rdp-hermes-profile.zip')),data);
 });

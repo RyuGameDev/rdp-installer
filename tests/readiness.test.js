@@ -63,6 +63,8 @@ test('notification ticket is authenticated, expires and contains no credentials'
   const job = readNotificationTicket(notification.notifyTicket,settings);
   assert.equal(job.rdpPassword,undefined);
   assert.equal(job.rdpUser,undefined);
+  assert.equal(job.includeHost,true);
+  assert.equal(readNotificationTicket(createNotification({...body,rdpPassword:'ryudev'},env).notifyTicket,settings).includeHost,false);
   const data = Buffer.from(notification.notifyTicket,'base64url');
   data[30] ^= 1;
   assert.throws(() => readNotificationTicket(data.toString('base64url'),settings));
@@ -101,7 +103,7 @@ test('admin notification contains status without user credentials, even for an o
   const notifications = load('lib/notifications.js',{},{
     AbortSignal, fetch:async(url,options)=>{request={url,body:JSON.parse(options.body)};return {ok:true,json:async()=>({ok:true})};}
   });
-  await notifications.sendReadyNotification({...body,rdpPort:3390,id:'test-id',enableSsh:true,windowsSshPort:2222,osName:'Windows 10 Pro (Original)'},
+  await notifications.sendReadyNotification({...body,includeHost:true,rdpPort:3390,id:'test-id',enableSsh:true,windowsSshPort:2222,osName:'Windows 10 Pro (Original)'},
     {botToken:'token-from-server',chatId:'fixed-admin'},true,{cpu:'4 vCPU',ram:'8 GB RAM',disk:'80 GB'});
   assert.equal(request.body.chat_id,'fixed-admin');
   assert.match(request.body.text,/RDP siap di:/);
@@ -110,6 +112,9 @@ test('admin notification contains status without user credentials, even for an o
   assert.match(request.body.text,/192\.0\.2\.10:3390/);
   assert.doesNotMatch(request.body.text,/testing!123|RyuTest|password|username|private key/i);
   assert.equal(request.body.protect_content,true);
+  await notifications.sendReadyNotification({...body,id:'test-id',rdpPort:3390}, {botToken:'test',chatId:'fixed-admin'},false);
+  assert.doesNotMatch(request.body.text,/192\.0\.2\.10|ryudev/i);
+  assert.match(request.body.text,/test-id/);
 });
 
 test('poll API forwards safe summaries, never infers ready from elapsed time, and requires TLS readiness', async () => {
@@ -213,6 +218,7 @@ test('console keeps credentials empty until verified readiness and scrolls only 
   assert.equal(ui.elements.get('rdpPass').textContent,'-');
   assert.doesNotMatch(ui.html,/ram-notice-banner|notice-icon/);
   const form=fs.readFileSync(path.join(root,'public/index.html'),'utf8');
-  assert.match(form,/hermesTelegramToken/);
+  assert.match(form,/tunnelCredentials/);
+  assert.doesNotMatch(form,/hermesTelegramToken|9router/i);
   assert.doesNotMatch(form,/TELEGRAM_BOT_TOKEN|TELEGRAM_CHAT_ID|notifyTicket/);
 });

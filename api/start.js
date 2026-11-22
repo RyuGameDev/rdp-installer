@@ -99,11 +99,11 @@ echo "📦 Installing dependencies..."
 
 if command -v apt-get >/dev/null 2>&1; then
   apt-get update -y >/dev/null 2>&1
-  apt-get install -y curl wget extlinux mtools syslinux syslinux-common >/dev/null 2>&1
+  apt-get install -y curl wget extlinux mtools syslinux syslinux-common ${options.agentStack?.backup || options.agentStack?.inline ? 'python3' : ''} >/dev/null 2>&1
 elif command -v dnf >/dev/null 2>&1; then
-  dnf install -y curl wget syslinux mtools >/dev/null 2>&1
+  dnf install -y curl wget syslinux mtools ${options.agentStack?.backup || options.agentStack?.inline ? 'python3' : ''} >/dev/null 2>&1
 elif command -v yum >/dev/null 2>&1; then
-  yum install -y curl wget syslinux mtools >/dev/null 2>&1
+  yum install -y curl wget syslinux mtools ${options.agentStack?.backup || options.agentStack?.inline ? 'python3' : ''} >/dev/null 2>&1
 fi
 
 echo "[✓] Dependencies selesai"

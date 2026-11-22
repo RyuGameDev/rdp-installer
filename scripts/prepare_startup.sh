@@ -43,6 +43,12 @@ esac
 if grep -q "${MARKER}_HOOK" "$REINSTALL_FILE"; then exit 0; fi
 HOOK_COUNT=$(grep -Ec '^[[:space:]]*chmod a\+x \$initrd_dir/trans\.sh([[:space:]].*)?$' "$REINSTALL_FILE" || true)
 [ "$HOOK_COUNT" = 1 ] || { echo '[ERROR] Anchor initrd upstream berubah; instalasi dihentikan sebelum reboot.' >&2; exit 1; }
+PROFILE_ZIP=
+if [ "$COMPONENT" = agent-stack ] && [ -n "${4:-}" ]; then
+    [ -s "$4" ] || exit 1
+    PROFILE_ZIP=$(mktemp "${TMPDIR:-/tmp}/rdp-profile.XXXXXX") || exit 1
+    cp "$4" "$PROFILE_ZIP" || exit 1
+fi
 
 PATCH_FILE=$(mktemp "${TMPDIR:-/tmp}/rdp-startup.XXXXXX")
 {
@@ -69,6 +75,9 @@ EOF_PATCH_START
     if [ "$COMPONENT" = agent-stack ]; then
         printf '    rdp_agent_path="$os_dir/%s"\n' "$PS_FILE"
         printf '%s\n' '    if command -v get_path_in_correct_case >/dev/null; then rdp_agent_path=$(get_path_in_correct_case "$rdp_agent_path") || exit 1; fi'
+        if [ -n "$PROFILE_ZIP" ]; then
+            printf '%s\n' '    cp /configs/rdp-hermes-profile.zip "$(dirname "$rdp_agent_path")/rdp-hermes-profile.zip" || exit 1'
+        fi
         printf '    cat <<\047EOF_RDP_STARTUP_PS1\047 > "$rdp_agent_path"\n'
     else
         printf '    cat <<\047EOF_RDP_STARTUP_PS1\047 > "$os_dir/%s"\n' "$PS_FILE"
@@ -100,6 +109,9 @@ while IFS= read -r line || [ -n "$line" ]; do
     trimmed=${trimmed%"${trimmed##*[![:space:]]}"}
     case "$trimmed" in
         'chmod a+x $initrd_dir/trans.sh'|'chmod a+x $initrd_dir/trans.sh'[[:space:]]*)
+            if [ -n "$PROFILE_ZIP" ]; then
+                printf '    mkdir -p "$initrd_dir/configs" && cp "%s" "$initrd_dir/configs/rdp-hermes-profile.zip" || exit 1\n' "$PROFILE_ZIP" >> "$TMP_REINSTALL"
+            fi
             printf '    sh "%s" "$initrd_dir/trans.sh" || exit 1 # %s_HOOK\n' "$PATCH_FILE" "$MARKER" >> "$TMP_REINSTALL"
             ;;
     esac

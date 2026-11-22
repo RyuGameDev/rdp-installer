@@ -14,7 +14,7 @@ const jobs = new Map();
 app.use(express.json({ limit: '3mb' }));
 app.use(express.urlencoded({ extended: true, limit: '128kb' }));
 app.use((error, req, res, next) => {
-  if (error.type === 'entity.too.large') return res.status(413).json({success:false, message:'Upload terlalu besar. Maksimal 1 MiB per backup.'});
+  if (error.type === 'entity.too.large') return res.status(413).json({success:false, message:'Permintaan terlalu besar. Unggah ZIP Hermes melalui form installer.'});
   if (error.type === 'entity.parse.failed') return res.status(400).json({success:false, message:'Format permintaan tidak valid.'});
   return next(error);
 });
@@ -22,6 +22,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.get('/api/gpu-script', require('./api/gpu-script'));
 app.get('/api/windows-policy-script', require('./api/windows-policy-script'));
 app.post('/api/poll', pollHandler);
+app.post('/api/hermes-upload', require('./api/hermes-upload'));
 app.post('/api/notify-ready', require('./api/notify-ready'));
 
 function jobState(job) {
