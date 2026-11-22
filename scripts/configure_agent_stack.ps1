@@ -1,6 +1,7 @@
 param(
     [switch]$Unattended,
-    [ValidateSet('Bootstrap','Setup','WebUI','Tunnel','Access','CodexLogin','GoogleLogin')][string]$Mode = 'Bootstrap'
+    [ValidateSet('Bootstrap','Setup','WebUI','Dashboard','Tunnel','Access','DashboardIP','CodexLogin','GoogleLogin')][string]$Mode = 'Bootstrap',
+    [guid]$TunnelId = [guid]::Empty
 )
 
 $AgentStackConfiguration = $null # RDP_AGENT_STACK_CONFIGURATION
@@ -9,8 +10,8 @@ function Write-AgentJson($Path, $Value) {
     [IO.File]::WriteAllText($Path, ($Value | ConvertTo-Json -Depth 100 -Compress), (New-Object Text.UTF8Encoding($false)))
 }
 
-function Set-AgentStatus($Directory, $State, $Phase) {
-    Write-AgentJson (Join-Path $Directory 'status.json') @{state=$State;phase=$Phase;updatedAt=[DateTime]::UtcNow.ToString('o')}
+function Set-AgentStatus($Directory, $State, $Phase, $File = 'status.json') {
+    Write-AgentJson (Join-Path $Directory $File) @{state=$State;phase=$Phase;updatedAt=[DateTime]::UtcNow.ToString('o')}
 }
 
 function Protect-AgentDirectory($Path, $UserSid = '') {
@@ -100,17 +101,47 @@ function Restore-AgentHermes($Configuration, $Directory, $Bootstrap) {
     }
 }
 
-function Set-AgentDashboardPassword($Directory) {
-    $secretFile = Join-Path $Directory 'dashboard.dpapi'
+function Get-AgentSecret($Directory, $Name) {
+    $secretFile = Join-Path $Directory $Name
     if (-not [IO.File]::Exists($secretFile)) {
-        $bytes = New-Object byte[] 24
+        $bytes = New-Object byte[] 32
         $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
         try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
         $secret = ConvertTo-SecureString ([Convert]::ToBase64String($bytes)) -AsPlainText -Force
         [IO.File]::WriteAllText($secretFile, (ConvertFrom-SecureString $secret))
     }
     $secret = ConvertTo-SecureString ([IO.File]::ReadAllText($secretFile))
-    $env:HERMES_WEBUI_PASSWORD = (New-Object Net.NetworkCredential('', $secret)).Password
+    return (New-Object Net.NetworkCredential('', $secret)).Password
+}
+
+function Set-AgentDashboardPassword($Directory) {
+    $env:HERMES_WEBUI_PASSWORD = Get-AgentSecret $Directory 'dashboard.dpapi'
+}
+
+function Get-AgentUrl($App, $Address) {
+    if ($App.access -eq 'tunnel') { return 'https://' + $App.tunnel.hostname }
+    return 'https://' + $Address + ':' + $App.port
+}
+
+function Get-AgentTunnelPlans($Configuration) {
+    $plans = [ordered]@{}
+    foreach ($app in @($Configuration.dashboard, $Configuration)) {
+        if (-not $app -or $app.access -ne 'tunnel') { continue }
+        $id = ([guid]$app.tunnel.credentials.TunnelID).ToString()
+        if (-not $plans.Contains($id)) {
+            $plans[$id] = @{id=$id; credentials=$app.tunnel.credentials; routes=@()}
+        }
+        $plans[$id].routes += @{hostname=$app.tunnel.hostname;service=('http://127.0.0.1:' + $app.port)}
+    }
+    return $plans.Values
+}
+
+function Write-AgentTunnelConfiguration($Directory, $Plan) {
+    $credsPath = Join-Path $Directory ('tunnel-' + $Plan.id + '.json')
+    Write-AgentJson $credsPath $Plan.credentials
+    $path = Join-Path $Directory ('cloudflared-' + $Plan.id + '.yml')
+    Write-AgentJson $path @{tunnel=$Plan.id;'credentials-file'=$credsPath;ingress=($Plan.routes + @{service='http_status:404'})}
+    return $path
 }
 
 function Set-DashboardTls($Directory, $Address) {
@@ -170,37 +201,48 @@ function Install-AgentStack($Configuration, $Directory, $Bootstrap) {
     Set-AgentDashboardPassword $Directory
     $settings = @{access=$Configuration.access;port=$Configuration.port;ip=$Configuration.ip;webRoot=$webRoot}
     $desktop = [Environment]::GetFolderPath('DesktopDirectory','Create')
-    if ($Configuration.access -eq 'tunnel') {
+    $plans = @(Get-AgentTunnelPlans $Configuration)
+    if ($plans.Count) {
         Set-AgentStatus $Directory 'installing' 'cloudflared'
         Get-AgentDownload 'https://github.com/cloudflare/cloudflared/releases/download/2026.11.1/cloudflared-windows-amd64.exe' (Join-Path $Directory 'cloudflared.exe') '341deda3db5ec498a0482254d6c38c0b7cf01a30c37bb5dd95d2216d08955e35'
-        $credsPath = Join-Path $Directory 'tunnel.json'
-        Write-AgentJson $credsPath $Configuration.tunnel.credentials
-        $id = $Configuration.tunnel.credentials.TunnelID
-        $cfConfig = Join-Path $Directory 'cloudflared.yml'
-        Write-AgentJson $cfConfig @{tunnel=$id;'credentials-file'=$credsPath;ingress=@(@{hostname=$Configuration.tunnel.hostname;service=('http://127.0.0.1:' + $Configuration.port)},@{service='http_status:404'})}
-        Invoke-AgentProcess (Join-Path $Directory 'cloudflared.exe') @('tunnel','--config',$cfConfig,'ingress','validate') $Directory (Join-Path $Directory 'tunnel-validate')
-        $url = 'https://' + $Configuration.tunnel.hostname
-    } else {
-        Set-DashboardTls $Directory $Configuration.ip
-        $url = 'https://' + $Configuration.ip + ':' + $Configuration.port
+        foreach ($plan in $plans) {
+            $cfConfig = Write-AgentTunnelConfiguration $Directory $plan
+            Invoke-AgentProcess (Join-Path $Directory 'cloudflared.exe') @('tunnel','--config',$cfConfig,'ingress','validate') $Directory (Join-Path $Directory ('tunnel-validate-' + $plan.id))
+        }
     }
+    if ($Configuration.access -eq 'direct' -or $Configuration.dashboard.access -eq 'direct') {
+        Set-DashboardTls $Directory $Configuration.ip
+    }
+    $url = Get-AgentUrl $Configuration $Configuration.ip
     Write-AgentJson (Join-Path $Directory 'webui.json') $settings
     [IO.File]::WriteAllText((Join-Path $desktop 'Hermes WebUI.url'), "[InternetShortcut]" + [Environment]::NewLine + 'URL=' + $url)
+    [IO.File]::WriteAllText((Join-Path $Directory 'webui-url.txt'),$url)
+    $links = @(@{name='Akses Hermes';mode='Access'},@{name='Tambah akun Codex';mode='CodexLogin'},@{name='Tambah akun Antigravity';mode='GoogleLogin'})
+    if ($Configuration.dashboard) {
+        $dashboard = $Configuration.dashboard
+        $dashboardUrl = Get-AgentUrl $dashboard $Configuration.ip
+        Write-AgentJson (Join-Path $Directory 'native-dashboard.json') @{access=$dashboard.access;port=$dashboard.port;url=$dashboardUrl;username=$Configuration.rdpUser}
+        [IO.File]::WriteAllText((Join-Path $Directory 'dashboard-admin-ip.txt'),$dashboard.adminIp)
+        [IO.File]::WriteAllText((Join-Path $desktop 'Hermes Dashboard.url'), "[InternetShortcut]" + [Environment]::NewLine + 'URL=' + $dashboardUrl)
+        $null = Get-AgentSecret $Directory 'native-password.dpapi'
+        $null = Get-AgentSecret $Directory 'native-signing.dpapi'
+        $links += @{name='Ubah IP admin Dashboard';mode='DashboardIP'}
+    }
     # Only the RDP owner can decrypt the dashboard password on this Windows installation.
     $worker = Join-Path $Bootstrap 'worker.ps1'
     $shell = New-Object -ComObject WScript.Shell
-    foreach ($item in @(@{name='Akses Hermes';mode='Access'},@{name='Tambah akun Codex';mode='CodexLogin'},@{name='Tambah akun Antigravity';mode='GoogleLogin'})) {
+    foreach ($item in $links) {
         $link = $shell.CreateShortcut((Join-Path $desktop ($item.name + '.lnk')))
         $link.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
         $link.Arguments = '-NoProfile -NoExit -File "' + $worker + '" -Mode ' + $item.mode
         $link.Save()
     }
-    [IO.File]::WriteAllText((Join-Path $Directory 'dashboard-url.txt'),$url)
     [IO.File]::WriteAllText($marker,'configured')
-    Set-AgentStatus $Directory 'configured' 'webui'
+    Set-AgentStatus $Directory 'configured' 'setup'
 }
 
 function Start-AgentWebUI($Directory) {
+    Set-AgentStatus $Directory 'starting' 'webui' 'webui-status.json'
     $config = Get-Content -LiteralPath (Join-Path $Directory 'webui.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     Set-AgentEnvironment
     Set-AgentDashboardPassword $Directory
@@ -228,10 +270,94 @@ function Start-AgentWebUI($Directory) {
             Start-Sleep -Seconds 2
         }
         if (-not $ready) { throw 'Dashboard belum siap.' }
-        Set-AgentStatus $Directory 'running' 'webui'
+        Set-AgentStatus $Directory 'running' 'webui' 'webui-status.json'
         $process.WaitForExit()
         throw 'Dashboard telah berhenti.'
     } finally { if (-not $process.HasExited) { $process.Kill() }; $process.Dispose() }
+}
+
+function New-DashboardProxyConfig($App, $Directory, $BackendPort, $AdminAddress) {
+    $hostName = ([uri]$App.url).Host
+    $adminIp = [Net.IPAddress]::Parse($AdminAddress).ToString()
+    $match = @{host=@($hostName)}
+    $server = @{automatic_https=@{disable=$true};protocols=@('h1','h2')}
+    $apps = @{http=@{servers=@{dashboard=$server}}}
+    if ($App.access -eq 'direct') {
+        $server.listen = @('0.0.0.0:' + $App.port)
+        $server.tls_connection_policies = @(@{default_sni=$hostName})
+        $apps.tls = @{certificates=@{load_files=@(@{certificate=(Join-Path $Directory 'dashboard.crt');key=(Join-Path $Directory 'dashboard.key')})}}
+        $match.remote_ip = @{ranges=@($adminIp)}
+    } else {
+        $server.listen = @('127.0.0.1:' + $App.port)
+        $server.trusted_proxies = @{source='static';ranges=@('127.0.0.1/32')}
+        $server.client_ip_headers = @('CF-Connecting-IP')
+        $match.client_ip = @{ranges=@($adminIp)}
+        $match.header = @{'X-Forwarded-Proto'=@('https')}
+    }
+    $reverse = @{handler='reverse_proxy';upstreams=@(@{dial=('127.0.0.1:' + $BackendPort)});headers=@{request=@{set=@{'X-Forwarded-Proto'=@('https')}}}}
+    $server.routes = @(@{match=@($match);handle=@($reverse)},@{handle=@(@{handler='static_response';status_code=403})})
+    return @{admin=@{disabled=$true;config=@{persist=$false}};apps=$apps}
+}
+
+function Start-NativeDashboard($Directory) {
+    $config = Get-Content -LiteralPath (Join-Path $Directory 'native-dashboard.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    Set-AgentEnvironment
+    Set-AgentStatus $Directory 'starting' 'dashboard' 'dashboard-status.json'
+    $caddyDir = Join-Path $Directory 'caddy-2.11.9'
+    $caddy = Join-Path $caddyDir 'caddy.exe'
+    if (-not [IO.File]::Exists($caddy)) {
+        $archive = Join-Path $Directory 'caddy-2.11.9.zip'
+        Get-AgentDownload 'https://github.com/caddyserver/caddy/releases/download/v2.11.9/caddy_2.11.9_windows_amd64.zip' $archive '98753d5d42650383d00619ac70917a217141f9e92314185bf6c1b8b439cfcfdf8393da0ebb4675c8cb3b23d29a19aabe99dc5aca64fa1bfc3a1ba22509b06871' 'SHA512'
+        Expand-Archive -LiteralPath $archive -DestinationPath $caddyDir -Force
+    }
+    $ipPath = Join-Path $Directory 'dashboard-admin-ip.txt'
+    $adminAddress = [IO.File]::ReadAllText($ipPath).Trim()
+    $env:HERMES_DASHBOARD_PUBLIC_URL = $config.url
+    $env:HERMES_DASHBOARD_BASIC_AUTH_USERNAME = $config.username
+    $env:HERMES_DASHBOARD_BASIC_AUTH_PASSWORD = Get-AgentSecret $Directory 'native-password.dpapi'
+    $env:HERMES_DASHBOARD_BASIC_AUTH_SECRET = Get-AgentSecret $Directory 'native-signing.dpapi'
+    $readyPath = Join-Path $Directory 'native-port.json'
+    $env:HERMES_DESKTOP_READY_FILE = $readyPath
+    [IO.File]::Delete($readyPath)
+    $installRoot = $env:HERMES_WEBUI_AGENT_DIR
+    . (Join-Path $installRoot 'scripts\desktop-update\runtime.ps1')
+    $cmd = @(Get-HermesRuntimeCommand -InstallRoot $installRoot)
+    $arguments = @($cmd | Select-Object -Skip 1) + @('dashboard','--no-open','--skip-build','--host','127.0.0.1','--port','0')
+    $backend = Start-AgentProcess $cmd[0] $arguments $installRoot (Join-Path $Directory 'native-dashboard')
+    Remove-Item Env:HERMES_DASHBOARD_BASIC_AUTH_PASSWORD,Env:HERMES_DASHBOARD_BASIC_AUTH_SECRET
+    $proxy = $null
+    try {
+        $backendPort = 0
+        for ($i=0; $i -lt 120 -and -not $backend.HasExited; $i++) {
+            if ([IO.File]::Exists($readyPath)) {
+                $backendPort = [int]((Get-Content -LiteralPath $readyPath -Raw | ConvertFrom-Json).port)
+                if ($backendPort -gt 0) { break }
+            }
+            Start-Sleep -Seconds 2
+        }
+        if (-not $backendPort -or -not (Get-NetTCPConnection -LocalPort $backendPort -State Listen -OwningProcess $backend.Id -ErrorAction SilentlyContinue)) { throw 'Hermes Dashboard belum mendengarkan.' }
+        $baseUrl = 'http://127.0.0.1:' + $backendPort
+        $health = Invoke-RestMethod -Uri ($baseUrl + '/api/health') -TimeoutSec 15
+        $signIn = Invoke-RestMethod -Uri ($baseUrl + '/api/auth/providers') -TimeoutSec 15
+        if (-not $health.ok -or -not $health.auth_required -or $signIn.providers.name -notcontains 'basic') { throw 'Login Hermes Dashboard belum aktif.' }
+        $proxyConfig = Join-Path $Directory 'dashboard-proxy.json'
+        Write-AgentJson $proxyConfig (New-DashboardProxyConfig $config $Directory $backendPort $adminAddress)
+        $proxy = Start-AgentProcess $caddy @('run','--config',$proxyConfig) $Directory (Join-Path $Directory 'dashboard-proxy')
+        $listening = $false
+        for ($i=0; $i -lt 20 -and -not $proxy.HasExited; $i++) {
+            if (Get-NetTCPConnection -LocalPort $config.port -State Listen -OwningProcess $proxy.Id -ErrorAction SilentlyContinue) { $listening=$true; break }
+            Start-Sleep -Seconds 1
+        }
+        if (-not $listening) { throw 'Akses Hermes Dashboard belum aktif.' }
+        Set-AgentStatus $Directory 'running' 'dashboard' 'dashboard-status.json'
+        while (-not $backend.HasExited -and -not $proxy.HasExited -and [IO.File]::ReadAllText($ipPath).Trim() -eq $adminAddress) { Start-Sleep -Seconds 3 }
+        throw 'Hermes Dashboard perlu dijalankan ulang.'
+    } finally {
+        foreach ($child in @($proxy,$backend)) {
+            if ($null -ne $child) { if (-not $child.HasExited) { $child.Kill(); $child.WaitForExit() }; $child.Dispose() }
+        }
+        [IO.File]::Delete($readyPath)
+    }
 }
 
 function Register-AgentUserTasks($Configuration, $Directory) {
@@ -252,10 +378,16 @@ function Register-AgentUserTasks($Configuration, $Directory) {
     if ($Configuration.access -eq 'direct' -and -not (Get-NetFirewallRule -Name 'RdpInstaller-Hermes-WebUI' -ErrorAction SilentlyContinue)) {
         New-NetFirewallRule -Name 'RdpInstaller-Hermes-WebUI' -DisplayName 'Hermes WebUI HTTPS' -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Configuration.port -Profile Any | Out-Null
     }
+    if ($Configuration.dashboard.access -eq 'direct' -and -not (Get-NetFirewallRule -Name 'RdpInstaller-Hermes-Dashboard' -ErrorAction SilentlyContinue)) {
+        New-NetFirewallRule -Name 'RdpInstaller-Hermes-Dashboard' -DisplayName 'Hermes Dashboard HTTPS' -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Configuration.dashboard.port -Profile Any | Out-Null
+    }
     $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
     $triggers = @((New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 2)))
     $tasks = @(@{Name='Hermes-WebUI';Mode='WebUI'})
-    if ($Configuration.access -eq 'tunnel') { $tasks += @{Name='Hermes-Tunnel';Mode='Tunnel'} }
+    if ($Configuration.dashboard) { $tasks += @{Name='Hermes-Dashboard';Mode='Dashboard'} }
+    foreach ($plan in @(Get-AgentTunnelPlans $Configuration)) {
+        $tasks += @{Name=('Hermes-Tunnel-' + $plan.id);Mode=('Tunnel -TunnelId ' + $plan.id)}
+    }
     $tasks += @{Name='AgentSetup';Mode='Setup'}
     foreach ($task in $tasks) {
         $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument ('-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' + (Join-Path $Directory 'worker.ps1') + '" -Mode ' + $task.Mode)
@@ -292,7 +424,7 @@ if ($MyInvocation.InvocationName -ne '.') {
             $triggers = @((New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 2)))
             Register-ScheduledTask -TaskName 'RdpInstaller-AgentBootstrap' -Action $action -Trigger $triggers -User SYSTEM -RunLevel Highest -Force | Out-Null
             Remove-Item -LiteralPath $PSCommandPath -Force
-            Write-Output 'Setup Hermes WebUI dijadwalkan setelah Windows selesai.'
+            Write-Output 'Setup aplikasi Hermes dijadwalkan setelah Windows selesai.'
         } elseif ($Mode -eq 'Bootstrap') {
             if (-not (Test-Path -LiteralPath (Join-Path $bootstrap 'tasks-created.flag'))) {
                 Register-AgentUserTasks (Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json) $bootstrap
@@ -311,15 +443,35 @@ if ($MyInvocation.InvocationName -ne '.') {
             if (Test-Path -LiteralPath $configPath) { Remove-Item -LiteralPath $configPath -Force }
         } elseif (Test-Path -LiteralPath (Join-Path $directory 'setup-complete.flag')) {
             if ($Mode -eq 'WebUI') { Start-AgentWebUI $directory }
+            elseif ($Mode -eq 'Dashboard') { Start-NativeDashboard $directory }
             elseif ($Mode -eq 'Tunnel') {
-                Invoke-AgentProcess (Join-Path $directory 'cloudflared.exe') @('tunnel','--config',(Join-Path $directory 'cloudflared.yml'),'run') $directory (Join-Path $directory 'cloudflared')
+                $prefix = 'cloudflared-' + $TunnelId.ToString()
+                Invoke-AgentProcess (Join-Path $directory 'cloudflared.exe') @('tunnel','--config',(Join-Path $directory ($prefix + '.yml')),'run') $directory (Join-Path $directory $prefix)
                 throw 'Tunnel berhenti.'
             } elseif ($Mode -eq 'Access') {
                 Set-AgentDashboardPassword $directory
-                Write-Host ('Dashboard: ' + [IO.File]::ReadAllText((Join-Path $directory 'dashboard-url.txt')))
-                Write-Host ('Password dashboard: ' + $env:HERMES_WEBUI_PASSWORD)
+                Write-Host ('Hermes WebUI: ' + [IO.File]::ReadAllText((Join-Path $directory 'webui-url.txt')))
+                Write-Host ('Password WebUI: ' + $env:HERMES_WEBUI_PASSWORD)
+                $dashboardPath = Join-Path $directory 'native-dashboard.json'
+                if ([IO.File]::Exists($dashboardPath)) {
+                    $dashboard = Get-Content -LiteralPath $dashboardPath -Raw -Encoding UTF8 | ConvertFrom-Json
+                    Write-Host ('Hermes Dashboard: ' + $dashboard.url)
+                    Write-Host ('User Dashboard: ' + $dashboard.username)
+                    Write-Host ('Password Dashboard: ' + (Get-AgentSecret $directory 'native-password.dpapi'))
+                    Write-Host ('IP admin Dashboard: ' + [IO.File]::ReadAllText((Join-Path $directory 'dashboard-admin-ip.txt')))
+                }
+                foreach ($app in @('webui','dashboard')) {
+                    $statusPath = Join-Path $directory ($app + '-status.json')
+                    if ([IO.File]::Exists($statusPath)) { Write-Host ('Status lokal ' + $app + ': ' + (Get-Content -LiteralPath $statusPath -Raw | ConvertFrom-Json).state) }
+                }
                 $fingerprint = Join-Path $directory 'tls.out.log'
                 if ([IO.File]::Exists($fingerprint)) { Write-Host ('SHA-256 sertifikat: ' + [IO.File]::ReadAllText($fingerprint).Trim()) }
+            } elseif ($Mode -eq 'DashboardIP') {
+                $address = [Net.IPAddress]::Parse((Read-Host 'IP admin baru untuk Hermes Dashboard').Trim())
+                $dashboard = Get-Content -LiteralPath (Join-Path $directory 'native-dashboard.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+                if ($dashboard.access -eq 'direct' -and $address.AddressFamily -ne 'InterNetwork') { throw 'Mode IP VPS memerlukan IPv4 admin.' }
+                [IO.File]::WriteAllText((Join-Path $directory 'dashboard-admin-ip.txt'), $address.ToString())
+                Write-Host 'IP admin disimpan. Dashboard akan memuat perubahan secara otomatis.'
             } else {
                 Set-AgentEnvironment
                 . (Join-Path $env:HERMES_WEBUI_AGENT_DIR 'scripts\desktop-update\runtime.ps1')
@@ -351,7 +503,9 @@ if ($MyInvocation.InvocationName -ne '.') {
                 $lastStatus = Get-Content -LiteralPath (Join-Path $directory 'status.json') -Raw | ConvertFrom-Json
                 Set-AgentStatus $directory 'retrying' $lastStatus.phase
             }
-            Write-AgentJson (Join-Path $directory ($Mode.ToLowerInvariant() + '-error.json')) @{state='retrying';phase=$Mode;updatedAt=[DateTime]::UtcNow.ToString('o')}
+            if ($Mode -in @('WebUI','Dashboard')) { Set-AgentStatus $directory 'retrying' $Mode ($Mode.ToLowerInvariant() + '-status.json') }
+            $logId = if ($Mode -eq 'Tunnel') { 'tunnel-' + $TunnelId.ToString() } else { $Mode.ToLowerInvariant() }
+            Write-AgentJson (Join-Path $directory ($logId + '-error.json')) @{state='retrying';phase=$Mode;updatedAt=[DateTime]::UtcNow.ToString('o')}
         }
         Write-Error 'Setup/service belum berhasil. Periksa log lokal AgentStack; tugas akan mencoba lagi.'
         exit 1

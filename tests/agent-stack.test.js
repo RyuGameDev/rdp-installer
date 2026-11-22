@@ -30,6 +30,36 @@ test('direct and tunnel provisioning keep secrets out of job metadata and requir
   assert.throws(() => uploadRef({id:'../dir',size:1,sha256:'c'.repeat(64)}));
 });
 
+test('two apps support shared, separate and mixed tunnels with independent ports', () => {
+  const both = {...base, dashboardAccess:'tunnel',dashboardTunnelHostname:'admin.example.com',
+    webuiAccess:'tunnel',tunnelHostname:'chat.example.com',tunnelCredentials:credentials};
+  const clientIp = '2001:db8::8';
+  const normalize = values => normalizeInstall(values, clientIp);
+  const {agentStack} = normalize(both);
+  assert.equal(agentStack.dashboard.port, 9119);
+  assert.equal(agentStack.port, 8787);
+  assert.equal(agentStack.dashboard.adminIp, clientIp);
+  assert.deepEqual(agentStack.dashboard.tunnel.credentials, agentStack.tunnel.credentials);
+  const second = {...credentials,TunnelID:'48fd7f02-7998-42a4-88c4-fd21890f0749'};
+  const separate = normalize({...both,dashboardTunnelCredentials:second});
+  assert.equal(separate.dashboardTunnelCredentials,undefined);
+  assert.equal(separate.agentStack.dashboard.tunnel.credentials.TunnelID,second.TunnelID);
+  for (const [dashboardAccess, webuiAccess] of [['direct','tunnel'],['tunnel','direct'],['direct','direct']]) {
+    const stack = normalize({...both,dashboardAdminIp:'198.51.100.7',dashboardTunnelCredentials:second,dashboardAccess,webuiAccess}).agentStack;
+    assert.equal(Boolean(stack.dashboard.tunnel),dashboardAccess === 'tunnel');
+    assert.equal(Boolean(stack.tunnel),webuiAccess === 'tunnel');
+  }
+  const otherInput = normalize({...both,tunnelCredentials:undefined,dashboardTunnelCredentials:credentials});
+  assert.deepEqual(otherInput.agentStack.tunnel.credentials,credentials);
+  assert.equal(normalize({...base,dashboardAccess:'direct',dashboardAdminIp:'198.51.100.7'}).agentStack.dashboard.adminIp,'198.51.100.7');
+  assert.equal(normalize(base).agentStack.dashboard,null);
+  assert.throws(()=>normalize({...base,dashboardAccess:'direct'}),/IPv4 publik/);
+  for (const invalid of [{dashboardPort:8787},{dashboardPort:3389},{dashboardTunnelHostname:'CHAT.EXAMPLE.COM'},
+    {tunnelCredentials:null},{dashboardAdminIp:'0.0.0.0/0'},{dashboardTunnelCredentials:{...credentials,TunnelSecret:Buffer.alloc(32,8).toString('base64')}}]) {
+    assert.throws(()=>normalize({...both,...invalid}));
+  }
+});
+
 test('form preserves the RDP default, retries identical chunks, and saves no migration secrets', async () => {
   const fields = new Map();
   const byId = id => {
@@ -60,19 +90,26 @@ test('form preserves the RDP default, retries identical chunks, and saves no mig
   vm.runInContext('genPass()',ctx);
   assert.notEqual(byId('rdpPassword').value,'ryudev');
   byId('rdpPassword').value='edited password';
-  byId('enableAgentStack').checked=byId('webuiTunnel').checked=true;
+  byId('enableAgentStack').checked=byId('webuiTunnel').checked=byId('dashboardTunnel').checked=true;
+  byId('dashboardPort').value='9119';
+  byId('dashboardTunnelHostname').value='admin.example.com';
   byId('webuiPort').value='8787';
   byId('ip').value=base.ip;
+  byId('sshPassword').value=base.sshPassword;
   byId('tunnelHostname').value='chat.example.com';
   byId('tunnelCredentials').files=[Object.assign(new Blob([JSON.stringify(credentials)]),{name:'tunnel.json'})];
   const data=Buffer.alloc(CHUNK_BYTES+54,3); data.writeUInt32LE(0x04034b50);
   byId('hermesBackup').files=[Object.assign(new Blob([data]),{name:'hermes.zip'})];
+  assert.match(vm.runInContext('agentStackForm.summary()',ctx),/Dashboard admin\.example\.com.*WebUI chat\.example\.com/);
   await vm.runInContext('submitInstall()',ctx);
   assert.equal(payload.rdpPassword,'edited password');
   assert.deepEqual(parts.map(p=>p.index),[0,0,1]);
   assert.deepEqual(parts[0],parts[1]);
   assert.equal(payload.hermesUpload.sha256,crypto.createHash('sha256').update(data).digest('hex'));
   assert.deepEqual(payload.tunnelCredentials,credentials);
+  assert.equal(payload.dashboardAccess,'tunnel');
+  assert.equal(payload.dashboardTunnelHostname,'admin.example.com');
+  assert.deepEqual(normalizeInstall({...base,...payload},'192.0.2.5').agentStack.dashboard.tunnel.credentials,credentials);
   assert.equal(parts[0].tunnelCredentials,undefined);
   assert.doesNotMatch(JSON.stringify(saved),/TunnelSecret|hermesUpload|tunnelCredentials|chunk/);
 });

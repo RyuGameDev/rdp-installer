@@ -200,6 +200,8 @@
     .agent-options .input-box input[type=file] { font-size: 12px; }
     .agent-options .gpu-desc { margin: 0 0 14px; }
     .agent-options .bot-toggle { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+    .agent-access { border-top: 1px solid var(--card-border); padding-top: 8px; }
+    .agent-access > legend { padding-right: 8px; }
     .agent-options details { margin: 12px 0 18px; }
     .agent-options summary { cursor: pointer; font-size: 13px; }
     .agent-options details[open] summary { margin-bottom: 10px; }
@@ -973,30 +975,50 @@
       </section>
 
       <section class="card" aria-labelledby="agentStackTitle">
-        <div class="card-title" id="agentStackTitle">Hermes WebUI</div>
+        <div class="card-title" id="agentStackTitle">Hermes</div>
         <label class="gpu-toggle-card">
           <input type="checkbox" id="enableAgentStack" aria-controls="agentOptions">
           <span class="gpu-checkbox" aria-hidden="true"><span class="check-icon">✓</span></span>
           <span class="gpu-toggle-info">
-            <span class="gpu-title">Pasang Hermes WebUI</span>
-            <span class="gpu-desc">Dashboard chat berjalan otomatis saat Windows menyala. Password dashboard dibuat di VPS dan tersedia di desktop RDP.</span>
+            <span class="gpu-title">Pasang Hermes Dashboard dan Hermes WebUI</span>
+            <span class="gpu-desc">Kedua aplikasi menyala otomatis bersama Windows. Login tersedia lewat Akses Hermes di desktop RDP.</span>
           </span>
         </label>
         <fieldset class="agent-options" id="agentOptions" hidden disabled>
-          <legend>Akses dashboard</legend>
-          <label class="bot-toggle"><input type="radio" id="webuiDirect" name="webuiAccess" value="direct" checked> IP VPS + port (HTTPS)</label>
-          <label class="bot-toggle"><input type="radio" id="webuiTunnel" name="webuiAccess" value="tunnel"> Cloudflare Tunnel</label>
-          <div class="field">
-            <label for="webuiPort">Port Hermes</label>
-            <div class="input-box"><input id="webuiPort" type="number" min="1" max="65535" value="8787"></div>
-            <p class="gpu-desc" id="directHelp">Buka port ini di firewall provider VPS. Sidik jari sertifikat HTTPS tersedia di desktop RDP.</p>
-          </div>
-          <fieldset class="agent-options" id="tunnelOptions" hidden disabled>
-            <legend>Named tunnel milikmu</legend>
-            <div class="field"><label for="tunnelHostname">Hostname publik</label><div class="input-box"><input id="tunnelHostname" placeholder="hermes.domainmu.com" autocomplete="off" spellcheck="false"></div></div>
-            <div class="field"><label for="tunnelCredentials">Kredensial tunnel (.json)</label><div class="input-box"><input id="tunnelCredentials" type="file" accept=".json"></div></div>
-            <p class="gpu-desc">Di DNS Cloudflare, arahkan CNAME hostname ke &lt;Tunnel-ID&gt;.cfargotunnel.com dan aktifkan proxy. WebUI akan mendengarkan di localhost.</p>
+          <legend>Akses aplikasi</legend>
+          <fieldset class="agent-options agent-access">
+            <legend>Hermes Dashboard</legend>
+            <p class="gpu-desc">Kelola konfigurasi, sesi dan status Hermes Agent.</p>
+            <label class="bot-toggle"><input type="radio" id="dashboardDirect" name="dashboardAccess" value="direct" checked> IP VPS + port (HTTPS)</label>
+            <label class="bot-toggle"><input type="radio" id="dashboardTunnel" name="dashboardAccess" value="tunnel"> Cloudflare Tunnel</label>
+            <div class="field"><label for="dashboardPort">Port Dashboard</label><div class="input-box"><input id="dashboardPort" type="number" min="1" max="65535" value="9119"></div></div>
+            <p class="gpu-desc" id="dashboardDirectHelp">Izinkan port ini di firewall provider VPS untuk IPv4 publik koneksi admin.</p>
+            <fieldset class="agent-options" id="dashboardTunnelOptions" hidden disabled>
+              <legend>Tunnel untuk Dashboard</legend>
+              <div class="field"><label for="dashboardTunnelHostname">Hostname Dashboard</label><div class="input-box"><input id="dashboardTunnelHostname" placeholder="dashboard.domainmu.com" autocomplete="off" spellcheck="false"></div></div>
+              <div class="field"><label for="dashboardTunnelCredentials">JSON tunnel Dashboard</label><div class="input-box"><input type="file" id="dashboardTunnelCredentials" accept=".json"></div></div>
+            </fieldset>
+            <div class="field"><label for="dashboardAdminIp">IP admin Dashboard (opsional)</label><div class="input-box"><input id="dashboardAdminIp" placeholder="Otomatis pakai IP koneksimu saat instalasi" autocomplete="off" spellcheck="false"></div>
+              <p class="gpu-desc">Hanya IP ini yang dapat membuka login Dashboard. Kamu bisa menggantinya lewat desktop RDP.</p></div>
           </fieldset>
+          <fieldset class="agent-options agent-access">
+            <legend>Hermes WebUI</legend>
+            <p class="gpu-desc">Gunakan antarmuka chat dari nesquena untuk percakapan dengan agen.</p>
+            <label class="bot-toggle"><input type="radio" id="webuiDirect" name="webuiAccess" value="direct" checked> IP VPS + port (HTTPS)</label>
+            <label class="bot-toggle"><input type="radio" id="webuiTunnel" name="webuiAccess" value="tunnel"> Cloudflare Tunnel</label>
+            <div class="field">
+              <label for="webuiPort">Port WebUI</label>
+              <div class="input-box"><input id="webuiPort" type="number" min="1" max="65535" value="8787"></div>
+              <p class="gpu-desc" id="directHelp">Buka port ini di firewall provider VPS. Sidik jari sertifikat HTTPS tersedia di desktop RDP.</p>
+            </div>
+            <fieldset class="agent-options" id="tunnelOptions" hidden disabled>
+              <legend>Tunnel untuk WebUI</legend>
+              <div class="field"><label for="tunnelHostname">Hostname WebUI</label><div class="input-box"><input id="tunnelHostname" placeholder="chat.domainmu.com" autocomplete="off" spellcheck="false"></div></div>
+              <div class="field"><label for="tunnelCredentials">JSON tunnel WebUI</label><div class="input-box"><input id="tunnelCredentials" type="file" accept=".json"></div></div>
+            </fieldset>
+          </fieldset>
+          <p class="gpu-desc" id="sharedTunnelHelp" hidden>Pakai satu tunnel untuk keduanya? Isi dua hostname berbeda dan unggah JSON sekali di salah satu kolom. Untuk dua tunnel terpisah, unggah JSON masing-masing.</p>
+          <p class="gpu-desc" id="tunnelDnsHelp" hidden>Untuk tiap hostname, buat CNAME berstatus Proxied ke &lt;Tunnel-ID&gt;.cfargotunnel.com di DNS Cloudflare. VPS menjalankan named tunnel dengan JSON itu tanpa login Cloudflare.</p>
           <div class="field">
             <label for="hermesBackup">Pulihkan backup Hermes (.zip, opsional)</label>
             <div class="input-box"><input type="file" id="hermesBackup" accept=".zip" aria-describedby="backupHelp"></div>
@@ -1045,7 +1067,7 @@
         <div class="summary-line"><span>Update otomatis:</span><strong id="sumUpdates">Bawaan Windows</strong></div>
         <div class="summary-line"><span>Restart setelah crash:</span><strong id="sumCrash">Bawaan Windows</strong></div>
         <div class="summary-line"><span>SSH Windows:</span><strong id="sumSsh">Aktif, akun sama dengan RDP</strong></div>
-        <div class="summary-line"><span>Hermes WebUI</span><strong id="sumAgent">Nonaktif</strong></div>
+        <div class="summary-line"><span>Hermes</span><strong id="sumAgent">Nonaktif</strong></div>
       </div>
 
       <div class="modal-actions">

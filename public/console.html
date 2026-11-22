@@ -736,7 +736,7 @@
       if (sessionData.enableAgentStack) {
         const note = document.createElement('div');
         note.className = 'rdp-note';
-        note.textContent = 'Setup Hermes WebUI dijadwalkan. Buka Akses Hermes di desktop RDP untuk alamat dan password dashboard. Status aplikasi ada di %LOCALAPPDATA%\\RdpInstaller\\AgentStack\\status.json.';
+        note.textContent = 'Setup Hermes dijadwalkan. Buka Akses Hermes di desktop RDP untuk alamat, login dan status lokal tiap aplikasi. Hostname tunnel dapat dibuka setelah DNS Cloudflare mengarah ke tunnel.';
         document.getElementById('rdpCard').appendChild(note);
       }
       if (sessionData.enableGpu) {

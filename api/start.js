@@ -33,7 +33,8 @@ module.exports = async function handler(req, res) {
 
   let options, notification, osData;
   try {
-    options = normalizeInstall(req.body);
+    const clientIp = process.env.VERCEL === '1' ? req.headers?.['x-forwarded-for'] : req.socket?.remoteAddress;
+    options = normalizeInstall(req.body, clientIp);
     osData = OS_MAP[options.os || '1'] || OS_MAP['1'];
     notification = createNotification({ ...options, osName: osData.name });
   } catch (err) {

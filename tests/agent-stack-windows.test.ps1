@@ -1,3 +1,4 @@
+param([string]$Cloudflared)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\scripts\configure_agent_stack.ps1')
 $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
@@ -54,13 +55,50 @@ try {
         $script:names += $TaskName
     }
     [IO.File]::WriteAllText((Join-Path $work 'configuration.json'),'{}')
-    foreach ($access in @('direct','tunnel')) {
-        $script:names = @()
-        $script:rules = 0
-        Register-AgentUserTasks @{rdpUser='Fixture';rdpPassword='fixture-only';access=$access;port=8787} $work
-        if (($script:names -contains 'RdpInstaller-Hermes-Tunnel') -ne ($access -eq 'tunnel') -or $script:names -notcontains 'RdpInstaller-Hermes-WebUI' -or $script:names -notcontains 'RdpInstaller-AgentSetup' -or $script:rules -ne [int]($access -eq 'direct')) { throw 'Incorrect startup tasks or firewall.' }
+    $id1 = [guid]::NewGuid().ToString()
+    $id2 = [guid]::NewGuid().ToString()
+    foreach ($modePair in @('direct/direct','direct/tunnel','tunnel/direct','tunnel/tunnel','tunnel/separate')) {
+        $dashboardAccess, $webAccess = $modePair.Split('/')
+        $webId = $id1
+        if ($webAccess -eq 'separate') { $webId=$id2; $webAccess='tunnel' }
+        $config = @{rdpUser='Fixture';rdpPassword='fixture-only';access=$webAccess;port=8787;tunnel=@{hostname='chat.example.com';credentials=@{TunnelID=$webId}}
+            dashboard=@{access=$dashboardAccess;port=9119;tunnel=@{hostname='admin.example.com';credentials=@{TunnelID=$id1}}}}
+        $script:names=@(); $script:rules=0
+        Register-AgentUserTasks $config $work
+        $expectedTunnelCount = @(@(if ($webAccess -eq 'tunnel') { $webId }; if ($dashboardAccess -eq 'tunnel') { $id1 }) | Select-Object -Unique).Count
+        if (@($script:names -like 'RdpInstaller-Hermes-Tunnel-*').Count -ne $expectedTunnelCount -or
+            $script:names -notcontains 'RdpInstaller-Hermes-WebUI' -or $script:names -notcontains 'RdpInstaller-Hermes-Dashboard' -or
+            $script:names -notcontains 'RdpInstaller-AgentSetup' -or $script:rules -ne ([int]($webAccess -eq 'direct') + [int]($dashboardAccess -eq 'direct'))) { throw "Wrong tasks or firewall for $modePair" }
+        $routes = @{}
+        foreach ($plan in @(Get-AgentTunnelPlans $config)) {
+            $path = Write-AgentTunnelConfiguration $work $plan
+            $cf = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+            if ($cf.ingress[-1].service -ne 'http_status:404' -or $cf.tunnel -ne $plan.id) { throw 'Tunnel config has no fallback or wrong ID' }
+            if ($Cloudflared) {
+                & $Cloudflared tunnel --config $path ingress validate | Out-Null
+                if ($LASTEXITCODE) { throw 'cloudflared rejected generated ingress' }
+            }
+            foreach ($route in $cf.ingress) {
+                if ($route.hostname) { $routes.Add($route.hostname,$route.service) }
+                if ($Cloudflared) {
+                    $hostName = if ($route.hostname) { $route.hostname } else { 'other.example.com' }
+                    $result = & $Cloudflared tunnel --config $path ingress rule ('https://' + $hostName)
+                    if ($LASTEXITCODE -or (($result -join ' ') -notmatch [regex]::Escape($route.service))) { throw "Wrong cloudflared rule for $hostName" }
+                }
+            }
+        }
+        if (($routes['admin.example.com'] -eq 'http://127.0.0.1:9119') -ne ($dashboardAccess -eq 'tunnel') -or
+            ($routes['chat.example.com'] -eq 'http://127.0.0.1:8787') -ne ($webAccess -eq 'tunnel')) { throw "Wrong origin for $modePair" }
     }
-    Write-Output 'PASS: WebUI runs as the RDP user; only direct access opens an inbound port.'
+    Write-Output 'PASS: both applications run as the RDP user in all four mode combinations and two separate tunnels.'
+    foreach ($access in @('direct','tunnel')) {
+        $proxy = New-DashboardProxyConfig @{access=$access;url='https://admin.example.com';port=9119} $work 50421 '198.51.100.22'
+        $server = $proxy.apps.http.servers.dashboard
+        if (-not $proxy.admin.disabled -or $server.routes[1].handle[0].status_code -ne 403 -or $server.routes[0].handle[0].upstreams[0].dial -ne '127.0.0.1:50421') { throw 'Wrong proxy policy' }
+        if ($access -eq 'direct' -and ($server.listen[0] -ne '0.0.0.0:9119' -or $server.routes[0].match[0].remote_ip.ranges[0] -ne '198.51.100.22' -or -not $proxy.apps.tls)) { throw 'Direct mode must check the peer IP and use TLS' }
+        if ($access -eq 'tunnel' -and ($server.listen[0] -ne '127.0.0.1:9119' -or $server.trusted_proxies.ranges[0] -ne '127.0.0.1/32' -or $server.client_ip_headers[0] -ne 'CF-Connecting-IP')) { throw 'Tunnel must use the local connector only' }
+    }
+    Write-Output 'PASS: native dashboard proxy checks the admin address and sends requests to the private native listener.'
 } finally {
     $resolved = (Resolve-Path -LiteralPath $work).Path
     if ([IO.Path]::GetDirectoryName($resolved).TrimEnd('\') -ne $tempRoot.TrimEnd('\') -or [IO.Path]::GetFileName($resolved) -notmatch '^rdp-agent-test-[a-f0-9]{32}$') { throw 'Unexpected test path' }

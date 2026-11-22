@@ -105,7 +105,7 @@ test('rejects changed initrd anchor before writing reinstall.sh', t => {
   assert.equal(fs.readFileSync(path.join(dir, 'reinstall.sh'), 'utf8'), '#!/bin/sh\n# changed hook\n');
 });
 
-function loadApi(captured) {
+function loadApi(captured, env = {}) {
   class FakeClient extends EventEmitter {
     connect() { queueMicrotask(() => this.emit('ready')); }
     end() {}
@@ -122,7 +122,7 @@ function loadApi(captured) {
   const module = { exports: {} };
   vm.runInNewContext(fs.readFileSync(path.join(root, 'api/start.js'), 'utf8'), {
     module, require: name => name === 'ssh2' ? { Client: FakeClient } : require(path.resolve(root, 'api', name)),
-    Buffer, setTimeout, clearTimeout, Date
+    Buffer, setTimeout, clearTimeout, Date, process:{env}
   });
   return module.exports;
 }
@@ -275,17 +275,18 @@ test('Windows startup receives tunnel credentials through SSH stdin only', async
   const dir = fixture(t, original);
   const tunnelCredentials = {TunnelID:'d5219318-5661-4136-8d82-973ab8fc1571',AccountTag:'a'.repeat(32),TunnelSecret:Buffer.alloc(32,3).toString('base64')};
   const options = {ip:'192.0.2.10',sshPassword:'dummy-linux',rdpUser:'test',rdpPassword:"fixture $&' test",
-    webuiAccess:'tunnel',tunnelHostname:'chat.example.com',tunnelCredentials,enableAgentStack:true};
+    webuiAccess:'tunnel',tunnelHostname:'chat.example.com',tunnelCredentials,enableAgentStack:true,
+    dashboardAccess:'tunnel',dashboardTunnelHostname:'admin.example.com'};
   const captured = [];
   let response;
-  await loadApi(captured)({method:'POST',body:options},{
+  await loadApi(captured,{VERCEL:'1'})({method:'POST',headers:{'x-forwarded-for':'192.0.2.25'},body:options},{
     setHeader(){},status(code){assert.equal(code,200);return this;},json(data){response=data;}
   });
   assert.equal(response.data.enableAgentStack,true);
   assert.doesNotMatch(JSON.stringify(response),/dummy-linux|fixture|TunnelSecret/);
   const [command,runner]=captured;
   assert.ok(command.length<1024 && command.includes(' -eq '+Buffer.byteLength(runner)+';'));
-  const snippet=buildAgentStackPatchSnippet(normalizeInstall(options));
+  const snippet=buildAgentStackPatchSnippet(normalizeInstall(options,'192.0.2.25'));
   assert.ok(runner.includes(snippet));
   fs.writeFileSync(path.join(dir,'bundle.sh'),snippet);
   run(dir,'sh bundle.sh');
@@ -297,6 +298,9 @@ test('Windows startup receives tunnel credentials through SSH stdin only', async
   const config=JSON.parse(script.match(/\$AgentStackConfiguration = @'\n(.*)\n'@/)[1]);
   assert.equal(config.rdpPassword,options.rdpPassword);
   assert.deepEqual(config.tunnel.credentials,tunnelCredentials);
+  assert.equal(config.dashboard.tunnel.hostname,'admin.example.com');
+  assert.equal(config.dashboard.adminIp,'192.0.2.25');
+  assert.deepEqual(config.dashboard.tunnel.credentials,tunnelCredentials);
   assert.ok(script.includes('def complete_marker(') && !script.includes('# RDP_TLS_PYTHON'));
   assert.equal(buildAgentStackPatchSnippet({enableAgentStack:false}),'');
 });
