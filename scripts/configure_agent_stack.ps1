@@ -14,6 +14,13 @@ function Set-AgentStatus($Directory, $State, $Phase, $File = 'status.json') {
     Write-AgentJson (Join-Path $Directory $File) @{state=$State;phase=$Phase;updatedAt=[DateTime]::UtcNow.ToString('o')}
 }
 
+function Get-AgentStateDirectory($Bootstrap, [bool]$SystemPhase) {
+    if ($SystemPhase) { return $Bootstrap }
+    if (-not $env:LOCALAPPDATA) { $env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData') }
+    if (-not $env:LOCALAPPDATA) { throw 'Folder profil akun RDP belum tersedia.' }
+    return Join-Path $env:LOCALAPPDATA 'RdpInstaller\AgentStack'
+}
+
 function Protect-AgentDirectory($Path, $UserSid = '') {
     New-Item -ItemType Directory -Path $Path -Force | Out-Null
     $acl = New-Object Security.AccessControl.DirectorySecurity
@@ -401,8 +408,9 @@ if ($MyInvocation.InvocationName -ne '.') {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $bootstrap = Join-Path $env:ProgramData 'RdpInstaller\AgentStack'
     $configPath = Join-Path $bootstrap 'configuration.json'
-    $directory = Join-Path $env:LOCALAPPDATA 'RdpInstaller\AgentStack'
+    $directory = $null
     try {
+        $directory = Get-AgentStateDirectory $bootstrap ($Unattended -or $Mode -eq 'Bootstrap')
         if ($Unattended) {
             if (-not $AgentStackConfiguration) { throw 'Konfigurasi belum disertakan.' }
             Protect-AgentDirectory $bootstrap
@@ -498,7 +506,7 @@ if ($MyInvocation.InvocationName -ne '.') {
             }
         }
     } catch {
-        if (Test-Path -LiteralPath $directory) {
+        if ($directory -and (Test-Path -LiteralPath $directory)) {
             if ($Mode -eq 'Setup' -and (Test-Path -LiteralPath (Join-Path $directory 'status.json'))) {
                 $lastStatus = Get-Content -LiteralPath (Join-Path $directory 'status.json') -Raw | ConvertFrom-Json
                 Set-AgentStatus $directory 'retrying' $lastStatus.phase

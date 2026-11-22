@@ -117,6 +117,43 @@ test('admin notification contains status without user credentials, even for an o
   assert.match(request.body.text,/test-id/);
 });
 
+test('the same ready message includes the private admin profile only for its exact installation and recipient', async () => {
+  let sent;
+  const notifications = load('lib/notifications.js', {}, {
+    AbortSignal, fetch: async (_, request) => {
+      sent = JSON.parse(request.body);
+      return {ok:true, json:async () => ({ok:true})};
+    }
+  });
+  const profile = {chatId:'123456', ip:body.ip, port:3389, user:'RyuTest', password:'ryudev'};
+  const env = {TELEGRAM_CHAT_ID:profile.chatId, TELEGRAM_BOT_TOKEN:'123456:abcdefghijklmnopqrstuvwxyz_123',
+    PUBLIC_BASE_URL:'https://example.test', TELEGRAM_ADMIN_RDPS:JSON.stringify([profile])};
+  const install = {...normalizeInstall(body), rdpUser:'ryutest', rdpPassword:profile.password, osName:'Windows 11 Pro'};
+  const settings = notifications.notificationSettings(env);
+  const ticket = (options, environment = env) => notifications.createNotification(options, environment).notifyTicket;
+  const job = notifications.readNotificationTicket(ticket(install), settings);
+  assert.ok(job.profileTag);
+  assert.doesNotMatch(JSON.stringify(job), /ryutest|ryudev/i);
+  await notifications.sendReadyNotification(job, settings, true);
+  assert.match(sent.text, /RDP siap di:\nOS: Windows 11 Pro/);
+  assert.match(sent.text, /Host: 192\.0\.2\.10:3389\nUsername: RyuTest\nPassword: ryudev/);
+  assert.equal(sent.chat_id, profile.chatId);
+  assert.equal(sent.protect_content, true);
+  for (const change of [{ip:'192.0.2.12'}, {rdpPort:3390}, {rdpUser:'Another'}, {rdpPassword:'different'}]) {
+    const other = notifications.readNotificationTicket(ticket({...install, ...change}), settings);
+    assert.equal(other.profileTag, undefined);
+    await notifications.sendReadyNotification(other, settings, false);
+    assert.doesNotMatch(sent.text, /Username:|Password:/);
+    if (!change.rdpPassword) assert.doesNotMatch(sent.text, /Host:/);
+  }
+  for (const change of [{TELEGRAM_ADMIN_RDPS:'[]'}, {TELEGRAM_CHAT_ID:'99999'}, {TELEGRAM_CHAT_ID:'-123456'},
+    {TELEGRAM_ADMIN_RDPS:JSON.stringify([{...profile,password:'rotated'}])}]) {
+    await notifications.sendReadyNotification(job, notifications.notificationSettings({...env, ...change}), false);
+    assert.doesNotMatch(sent.text, /Username:|Password:|Host:/);
+  }
+  assert.throws(() => notifications.notificationSettings({...env, TELEGRAM_ADMIN_RDPS:'bad JSON'}), /TELEGRAM_ADMIN_RDPS/);
+});
+
 test('poll API forwards safe summaries, never infers ready from elapsed time, and requires TLS readiness', async () => {
   let ready=false, connect=true, ssh=true, raw='Downloading https://secret.example/windows.iso\nPassword: testing!123';
   class FakeClient extends EventEmitter {

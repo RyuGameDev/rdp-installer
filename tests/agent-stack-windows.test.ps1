@@ -5,6 +5,14 @@ $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $work = Join-Path $tempRoot ('rdp-agent-test-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
+    $savedLocalData = $env:LOCALAPPDATA
+    try {
+        $env:LOCALAPPDATA = $null
+        if ((Get-AgentStateDirectory $work $true) -ne $work -or $env:LOCALAPPDATA) { throw 'SYSTEM bootstrap unexpectedly requires a user profile.' }
+        $env:LOCALAPPDATA = $work
+        if ((Get-AgentStateDirectory $work $false) -ne (Join-Path $work 'RdpInstaller\AgentStack')) { throw 'User worker must use its own profile directory.' }
+    } finally { $env:LOCALAPPDATA = $savedLocalData }
+    Write-Output 'PASS: first boot runs before LOCALAPPDATA exists, and user tasks use their own profile.'
     $env:HERMES_HOME = (New-Item -ItemType Directory -Path (Join-Path $work 'hermes')).FullName
     Set-AgentDashboardPassword $work
     $originalSecret = $env:HERMES_WEBUI_PASSWORD
