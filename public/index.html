@@ -222,6 +222,9 @@
       font-weight: 400;
     }
 
+    .field-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .field-heading .input-action-btn { position: static; }
+
     .input-box {
       position: relative;
       display: flex;
@@ -996,7 +999,14 @@
             <fieldset class="agent-options" id="dashboardTunnelOptions" hidden disabled>
               <legend>Tunnel untuk Dashboard</legend>
               <div class="field"><label for="dashboardTunnelHostname">Hostname Dashboard</label><div class="input-box"><input id="dashboardTunnelHostname" placeholder="dashboard.domainmu.com" autocomplete="off" spellcheck="false"></div></div>
-              <div class="field"><label for="dashboardTunnelCredentials">JSON tunnel Dashboard</label><div class="input-box"><input type="file" id="dashboardTunnelCredentials" accept=".json"></div></div>
+              <div class="field">
+                <div class="field-heading">
+                  <label for="dashboardTunnelCredentials">JSON tunnel Dashboard</label>
+                  <button type="button" class="input-action-btn" aria-label="Pilih file JSON untuk Dashboard" onclick="document.getElementById('dashboardTunnelCredentialsFile').click()">Pilih file .json</button>
+                </div>
+                <input type="file" id="dashboardTunnelCredentialsFile" accept=".json,application/json" hidden>
+                <textarea id="dashboardTunnelCredentials" class="mono-area" rows="4" placeholder="Tempel isi creds.json di sini" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+              </div>
             </fieldset>
             <div class="field"><label for="dashboardAdminIp">IP admin Dashboard (opsional)</label><div class="input-box"><input id="dashboardAdminIp" placeholder="Otomatis pakai IP koneksimu saat instalasi" autocomplete="off" spellcheck="false"></div>
               <p class="gpu-desc">Hanya IP ini yang dapat membuka login Dashboard. Kamu bisa menggantinya lewat desktop RDP.</p></div>
@@ -1014,10 +1024,17 @@
             <fieldset class="agent-options" id="tunnelOptions" hidden disabled>
               <legend>Tunnel untuk WebUI</legend>
               <div class="field"><label for="tunnelHostname">Hostname WebUI</label><div class="input-box"><input id="tunnelHostname" placeholder="chat.domainmu.com" autocomplete="off" spellcheck="false"></div></div>
-              <div class="field"><label for="tunnelCredentials">JSON tunnel WebUI</label><div class="input-box"><input id="tunnelCredentials" type="file" accept=".json"></div></div>
+              <div class="field">
+                <div class="field-heading">
+                  <label for="tunnelCredentials">JSON tunnel WebUI</label>
+                  <button type="button" class="input-action-btn" aria-label="Pilih file JSON untuk WebUI" onclick="document.getElementById('tunnelCredentialsFile').click()">Pilih file .json</button>
+                </div>
+                <input type="file" id="tunnelCredentialsFile" accept=".json,application/json" hidden>
+                <textarea id="tunnelCredentials" class="mono-area" rows="4" placeholder="Tempel isi creds.json di sini" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+              </div>
             </fieldset>
           </fieldset>
-          <p class="gpu-desc" id="sharedTunnelHelp" hidden>Pakai satu tunnel untuk keduanya? Isi dua hostname berbeda dan unggah JSON sekali di salah satu kolom. Untuk dua tunnel terpisah, unggah JSON masing-masing.</p>
+          <p class="gpu-desc" id="sharedTunnelHelp" hidden>Untuk satu tunnel bersama, isi dua hostname berbeda dan masukkan JSON di salah satu kolom saja. Untuk dua tunnel, masukkan JSON masing-masing.</p>
           <p class="gpu-desc" id="tunnelDnsHelp" hidden>Untuk tiap hostname, buat CNAME berstatus Proxied ke &lt;Tunnel-ID&gt;.cfargotunnel.com di DNS Cloudflare. VPS menjalankan named tunnel dengan JSON itu tanpa login Cloudflare.</p>
           <div class="field">
             <label for="hermesBackup">Pulihkan backup Hermes (.zip, opsional)</label>

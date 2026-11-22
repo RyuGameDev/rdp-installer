@@ -60,12 +60,20 @@ test('two apps support shared, separate and mixed tunnels with independent ports
   }
 });
 
-test('form preserves the RDP default, retries identical chunks, and saves no migration secrets', async () => {
+function formFields() {
   const fields = new Map();
-  const byId = id => {
-    if (!fields.has(id)) fields.set(id,{value:'',checked:false,files:[],classList:{add(){},remove(){}},addEventListener(){}});
+  return id => {
+    if (!fields.has(id)) fields.set(id,{
+      value:'',checked:false,files:[],validationMessage:'',classList:{add(){},remove(){}},listeners:{},
+      addEventListener(event, handler){this.listeners[event]=handler;},
+      setCustomValidity(message){this.validationMessage=message;}
+    });
     return fields.get(id);
   };
+}
+
+test('form preserves the RDP default, retries identical chunks, and saves no migration secrets', async () => {
+  const byId = formFields();
   const html = fs.readFileSync(path.join(root,'public/index.html'),'utf8');
   const password = html.match(/<input[^>]+id="rdpPassword"[^>]+>/)[0].match(/value="([^"]+)"/)[1];
   byId('rdpPassword').value = password;
@@ -73,7 +81,7 @@ test('form preserves the RDP default, retries identical chunks, and saves no mig
   const parts = [];
   const ctx = vm.createContext({
     document:{getElementById:byId,querySelectorAll:()=>[],querySelector:()=>null},
-    crypto:crypto.webcrypto, window:{addEventListener(){},location:{}},
+    crypto:crypto.webcrypto, Blob, window:{addEventListener(){},location:{}},
     FormData:class { get(id){return byId(id).value;} },
     FileReader:class {async readAsDataURL(file){this.result='data:;base64,'+Buffer.from(await file.arrayBuffer()).toString('base64');this.onload();}},
     sessionStorage:{setItem(_,data){saved=JSON.parse(data);}},setTimeout(){},
@@ -97,7 +105,7 @@ test('form preserves the RDP default, retries identical chunks, and saves no mig
   byId('ip').value=base.ip;
   byId('sshPassword').value=base.sshPassword;
   byId('tunnelHostname').value='chat.example.com';
-  byId('tunnelCredentials').files=[Object.assign(new Blob([JSON.stringify(credentials)]),{name:'tunnel.json'})];
+  byId('tunnelCredentials').value='\uFEFF' + JSON.stringify({...credentials,unrelated:'fixture-private'},null,2) + '\n';
   const data=Buffer.alloc(CHUNK_BYTES+54,3); data.writeUInt32LE(0x04034b50);
   byId('hermesBackup').files=[Object.assign(new Blob([data]),{name:'hermes.zip'})];
   assert.match(vm.runInContext('agentStackForm.summary()',ctx),/Dashboard admin\.example\.com.*WebUI chat\.example\.com/);
@@ -111,7 +119,51 @@ test('form preserves the RDP default, retries identical chunks, and saves no mig
   assert.equal(payload.dashboardTunnelHostname,'admin.example.com');
   assert.deepEqual(normalizeInstall({...base,...payload},'192.0.2.5').agentStack.dashboard.tunnel.credentials,credentials);
   assert.equal(parts[0].tunnelCredentials,undefined);
-  assert.doesNotMatch(JSON.stringify(saved),/TunnelSecret|hermesUpload|tunnelCredentials|chunk/);
+  assert.doesNotMatch(JSON.stringify(saved),/TunnelSecret|hermesUpload|tunnelCredentials|chunk|fixture-private/);
+});
+
+test('paste and file selection use the editable JSON in each active tunnel field', async () => {
+  const byId = formFields();
+  const toasts = [];
+  const ctx = vm.createContext({Blob,document:{getElementById:byId},window:{addEventListener(){}},showToast:m=>toasts.push(m)});
+  const form = vm.runInContext(fs.readFileSync(path.join(root,'public/agent-stack.js'),'utf8')+'\nagentStackForm',ctx);
+  byId('enableAgentStack').checked=byId('dashboardTunnel').checked=byId('webuiTunnel').checked=true;
+  byId('dashboardPort').value='9119'; byId('webuiPort').value='8787';
+  byId('dashboardTunnelHostname').value='admin.example.com'; byId('tunnelHostname').value='chat.example.com';
+  const text = byId('dashboardTunnelCredentials');
+  const file = byId('dashboardTunnelCredentialsFile');
+  function paste(value) { text.value=value; text.listeners.input(); }
+  function pick(blob) { file.files=[blob]; return file.listeners.change(); }
+  const original = JSON.stringify(credentials,null,2);
+  const other = {...credentials,TunnelID:'48fd7f02-7998-42a4-88c4-fd21890f0749'};
+  await pick(Object.assign(new Blob([original]),{name:'creds.json'}));
+  assert.equal(text.value,original);
+  let payload = await form.read({});
+  assert.deepEqual(normalizeInstall({...base,...payload},'192.0.2.8').agentStack.tunnel.credentials,credentials);
+  byId('tunnelCredentials').value=JSON.stringify(credentials);
+  paste(JSON.stringify(other));
+  payload=await form.read({});
+  assert.equal(payload.dashboardTunnelCredentials.TunnelID,other.TunnelID);
+  assert.equal(payload.tunnelCredentials.TunnelID,credentials.TunnelID);
+  for (const value of ['{"TunnelSecret":"private-fixture",','null','{"TunnelID":"x"}','x'.repeat(16385)]) {
+    paste(value);
+    assert.throws(()=>form.summary(), err=>err.message.includes('Dashboard') && !err.message.includes('private-fixture'));
+    await assert.rejects(()=>form.read({}));
+  }
+  let finishRead;
+  const pending=pick({name:'slow.json',size:100,text:()=>new Promise(resolve=>{finishRead=resolve;})});
+  assert.throws(()=>form.summary(),/selesai dibaca/);
+  paste(JSON.stringify(other));
+  finishRead(original); await pending;
+  assert.equal((await form.read({})).dashboardTunnelCredentials.TunnelID,other.TunnelID);
+  await pick({name:'large.json',size:16385});
+  assert.throws(()=>form.summary(),/16 KiB/);
+  assert.equal(toasts.length,1);
+  byId('dashboardTunnel').checked=false;
+  assert.equal((await form.read({})).dashboardTunnelCredentials,undefined);
+  byId('dashboardTunnel').checked=true;
+  paste(''); byId('tunnelCredentials').value='';
+  assert.throws(()=>form.summary(),/Tempel JSON/);
 });
 
 test('upload API validates references and writes a bounded chunk to the authenticated VPS',async()=>{

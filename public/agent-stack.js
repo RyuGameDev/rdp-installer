@@ -1,11 +1,60 @@
 const agentStackForm = (() => {
   const field = id => document.getElementById(id);
   const chunkSize = 2 * 1024 * 1024;
+  const maxCredentialBytes = 16 * 1024;
   const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
   const apps = [
     {name:'Dashboard', prefix:'dashboard', options:'dashboardTunnelOptions', help:'dashboardDirectHelp', hostname:'dashboardTunnelHostname', credentials:'dashboardTunnelCredentials'},
     {name:'WebUI', prefix:'webui', options:'tunnelOptions', help:'directHelp', hostname:'tunnelHostname', credentials:'tunnelCredentials'}
   ];
+
+  function parseCredentials(raw, name) {
+    if (raw.length > maxCredentialBytes || new Blob([raw]).size > maxCredentialBytes) throw Error('JSON ' + name + ' maksimal 16 KiB.');
+    const text = raw.trim();
+    if (!text) return null;
+    let json;
+    try { json = JSON.parse(text); }
+    catch { throw Error('JSON tunnel ' + name + ' tidak valid.'); }
+    const keys = ['AccountTag', 'TunnelID', 'TunnelSecret'];
+    if (keys.some(key => typeof json?.[key] !== 'string' || !json[key].trim())) {
+      throw Error('JSON tunnel ' + name + ' harus memuat AccountTag, TunnelID dan TunnelSecret.');
+    }
+    return {AccountTag:json.AccountTag, TunnelID:json.TunnelID, TunnelSecret:json.TunnelSecret};
+  }
+
+  for (const app of apps) {
+    const input = field(app.credentials);
+    const picker = field(app.credentials + 'File');
+    let revision = 0;
+    input.addEventListener('input', () => {
+      revision++;
+      input.setCustomValidity('');
+    });
+    picker.addEventListener('change', async () => {
+      const file = picker.files[0];
+      if (!file) return;
+      picker.value = '';
+      const reading = ++revision;
+      input.setCustomValidity('Tunggu sampai file JSON ' + app.name + ' selesai dibaca.');
+      let error = '';
+      let raw;
+      if (!file.name.toLowerCase().endsWith('.json') || file.size > maxCredentialBytes) {
+        error = 'Pilih file .json maksimal 16 KiB untuk ' + app.name + '.';
+      } else {
+        try { raw = await file.text(); }
+        catch { error = 'File JSON ' + app.name + ' tidak dapat dibaca.'; }
+      }
+      // A paste or a newer file selection takes precedence over an unfinished read.
+      if (reading !== revision) return;
+      if (!error) {
+        input.value = raw;
+        try { if (!parseCredentials(raw,app.name)) error = 'File JSON ' + app.name + ' kosong.'; }
+        catch (err) { error = err.message; }
+      }
+      input.setCustomValidity(error);
+      if (error) showToast(error);
+    });
+  }
 
   function update() {
     const enabled = field('enableAgentStack').checked;
@@ -36,12 +85,13 @@ const agentStackForm = (() => {
       if (!field(app.prefix + 'Tunnel').checked) return {app,port,access:'direct'};
       const hostname = field(app.hostname).value.trim().toLowerCase();
       if (hostname.length > 253 || !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(hostname)) throw Error('Periksa hostname ' + app.name + '.');
-      const credentials = field(app.credentials).files[0];
-      if (credentials && (!credentials.name.toLowerCase().endsWith('.json') || credentials.size > 16384)) throw Error('Pilih JSON kredensial named tunnel untuk ' + app.name + '.');
+      const input = field(app.credentials);
+      if (input.validationMessage) throw Error(input.validationMessage);
+      const credentials = parseCredentials(input.value,app.name);
       return {app,port,access:'tunnel',hostname,credentials};
     });
     const tunnels = endpoints.filter(endpoint => endpoint.access === 'tunnel');
-    if (tunnels.length && !tunnels.some(endpoint => endpoint.credentials)) throw Error('Unggah JSON kredensial named tunnel Cloudflare.');
+    if (tunnels.length && !tunnels.some(endpoint => endpoint.credentials)) throw Error('Tempel JSON kredensial tunnel Cloudflare atau pilih file .json.');
     if (tunnels.length === 2 && tunnels[0].hostname === tunnels[1].hostname) throw Error('Gunakan hostname berbeda untuk setiap aplikasi.');
     const file = field('hermesBackup').files[0];
     if (file && (!file.name.toLowerCase().endsWith('.zip') || file.size < 22 || file.size > 64*1024*1024)) throw Error('Pilih ZIP Hermes maksimal 64 MiB.');
@@ -95,14 +145,7 @@ const agentStackForm = (() => {
         result[app.prefix + 'Access'] = access;
         result[app.prefix + 'Port'] = port;
         if (hostname) result[app.hostname] = hostname;
-        if (!credentials) continue;
-        let json;
-        try { json = JSON.parse((await credentials.text()).replace(/^\uFEFF/,'')); }
-        catch { throw Error('File kredensial Cloudflare bukan JSON yang valid.'); }
-        if (!json?.TunnelID || !json?.AccountTag || !json?.TunnelSecret) {
-          throw Error('Gunakan JSON named tunnel yang memuat TunnelID, AccountTag dan TunnelSecret.');
-        }
-        result[app.credentials] = json;
+        if (credentials) result[app.credentials] = credentials;
       }
       if (file) result.hermesUpload = await upload(file,connection,progress);
       return result;
