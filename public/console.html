@@ -565,12 +565,14 @@
       RAM_BOOT: "2. Masuk RAM Engine",
       DOWNLOADING_OS: "3. Unduh ISO di RAM",
       INSTALLING_OS: "4. Pasang Windows",
+      WAITING_RDP: "Menunggu respons RDP",
       DONE: "5. Siap Digunakan",
       ERROR: "Gagal"
     };
 
     let startTimestamp = Date.now();
     let currentStatus = "CONNECTING";
+    let lastConfirmedStep = 0;
     let allLogsText = [];
 
     function formatTime(d = new Date()) {
@@ -617,13 +619,15 @@
 
     function updateStepStatus(status, verifiedReady = false) {
       // A status label alone (or an old server response) cannot unlock credentials.
-      if (status === 'DONE' && !verifiedReady) status = 'INSTALLING_OS';
+      if (status === 'DONE' && !verifiedReady) status = 'WAITING_RDP';
       const changed = currentStatus !== status;
       currentStatus = status;
       const badge = document.getElementById('statusBadge');
       badge.textContent = LABELS[status] || status;
 
-      const idx = STEPS.indexOf(status);
+      if (STEPS.includes(status)) lastConfirmedStep = STEPS.indexOf(status);
+      const idx = status === 'WAITING_RDP' && lastConfirmedStep < STEPS.length - 1
+        ? lastConfirmedStep : STEPS.indexOf(status);
       let activeNode;
       document.querySelectorAll('.step-node').forEach((el, i) => {
         el.classList.remove('active', 'done');

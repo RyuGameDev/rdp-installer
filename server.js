@@ -52,7 +52,7 @@ async function refreshJob(job) {
   job.checking = true;
   try {
     const ready = await checkRdpReady(job.options.ip, job.options.rdpPort);
-    publishStatus(job, ready ? 'DONE' : 'INSTALLING_OS');
+    publishStatus(job, ready ? 'DONE' : 'WAITING_RDP');
   } finally { job.checking = false; }
 }
 

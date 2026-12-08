@@ -187,6 +187,36 @@ test('form defaults enable update policy and SSH, and submits actual choices', a
   }
 });
 
+test('web deploy only needs VPS connection and password or PEM with Windows options collapsed', async () => {
+  const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8').replace(/\r\n/g, '\n');
+  const form = html.match(/<form id="installForm">([\s\S]*?)<\/form>/)[1];
+  const [connection, rest] = form.split('<details class="install-options">');
+  for (const id of ['ip', 'sshPort', 'sshUser', 'sshPassword', 'sshKey']) assert.ok(connection.includes('id="' + id + '"'));
+  const [options, submitButton] = rest.split('</details>');
+  for (const id of ['rdpUser', 'rdpPort', 'rdpPassword', 'windowsSshPort']) {
+    assert.doesNotMatch(options.match(new RegExp('<input[^>]*id="' + id + '"[^>]*>'))[0], /\brequired\b/);
+  }
+  assert.ok(submitButton.includes('id="btnOpenConfirm"'));
+  const submit = html.match(/async function submitInstall\(\) \{[\s\S]*?\n    \}\n  <\/script>/)[0].replace(/\n  <\/script>$/, '');
+  for (const method of ['password', 'key']) {
+    let request;
+    const fields = { ip:'192.0.2.10', sshPort:'22', sshUser:'root', sshPassword:'test-only', sshKey:'test-key' };
+    await vm.runInNewContext('(' + submit + ')()', {
+      FormData: class { get(k) { return fields[k] || ''; } },
+      document: { getElementById:()=>({checked:false}), querySelector:()=>null },
+      currentAuthMethod:method, agentStackForm:{read:async()=>({enableAgentStack:false})},
+      sessionStorage:{setItem(){}}, window:{location:{}},
+      fetch:async (url, opts) => { request=JSON.parse(opts.body); return {status:200,json:async()=>({success:true})}; },
+      alert:msg=>{throw Error(msg);}
+    });
+    assert.equal(request.sshPassword, method === 'password' ? fields.sshPassword : '');
+    assert.equal(request.sshKey, method === 'key' ? fields.sshKey : '');
+    assert.equal(normalizeInstall(request).rdpPassword, 'ryudev');
+    assert.equal(request.rdpUser,'Ryudev');
+    assert.equal(request.rdpPort,3389);
+  }
+});
+
 test('Express routes use the same detached installer and honor choices', async () => {
   const routes = new Map();
   const captured = [];

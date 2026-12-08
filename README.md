@@ -65,7 +65,9 @@ rdp installer/
 
 Web dan CLI mendeteksi provider dan layout disk di VPS. Pada Linode x86_64 BIOS dengan GRUB 2 dan root ext4 langsung di disk, installer mencocokkan UUID dan ukuran disk sekali lagi setelah masuk Alpine. Jika ada disk duplikat atau identitasnya berubah, pemasangan berhenti sebelum partisi dibuat. UpCloud dan VPS dengan root pada partisi mengikuti alur instalasi standar.
 
-Gunakan profil **GRUB 2** untuk boot pertama dari Linux. Jika konsol Linode berhenti di prompt GRUB saat memulai Windows Setup atau Windows sesudah Alpine menyiapkan disk, pilih **Direct Disk** dengan disk sistem sebagai disk boot di profil Linode. [Pengaturan kernel Linode](https://techdocs.akamai.com/cloud-computing/docs/manage-the-kernel-on-a-compute-instance)
+Untuk layout Linode ini, biarkan profil **GRUB 2** bawaan tetap aktif. ROM provider membaca menu pada disk utuh. Alpine menyiapkan filesystem boot ext2 sebesar 512 KiB di ruang sebelum partisi pertama, lalu menempatkan menu Windows di partisi NTFS. Menu pada disk utuh tetap tersedia saat Windows Setup memformat ulang partisi NTFS. Installer memeriksa batas partisi serta membaca kembali kedua menu dengan GRUB sebelum reboot. [Dokumentasi boot Linode](https://www.akamai.com/cloud/guides/install-a-custom-distribution/)
+
+Form web cukup diisi dengan IP, port, dan autentikasi SSH. Edisi Windows, akun RDP, dan fitur tambahan berada di **Pengaturan Windows (opsional)**. Saat log instalasi tidak dapat dibaca, web menampilkan **Menunggu respons RDP** sampai layanan bisa diverifikasi.
 
 ## Chrome ANGLE / D3D11 WARP
 

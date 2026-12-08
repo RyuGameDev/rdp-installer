@@ -142,6 +142,11 @@
       margin-bottom: 16px;
     }
 
+    .install-options > summary {
+      cursor: pointer;
+      padding: 14px 0;
+      font-weight: 600;
+    }
     .card-title {
       font-size: 13px;
       font-weight: 700;
@@ -764,7 +769,7 @@
             </div>
           </div>
         </div>
-        <p class="gpu-desc">Untuk Linode dengan root ext4 langsung di disk, gunakan profil boot GRUB 2. Installer mendeteksi disk sistem secara otomatis.</p>
+        <p class="gpu-desc">Installer mendeteksi disk dan menyiapkan boot otomatis melalui SSH.</p>
 
         <div class="field-row field-row-half">
           <div class="field">
@@ -798,6 +803,9 @@
           </div>
         </div>
       </section>
+
+      <details class="install-options">
+        <summary>Pengaturan Windows (opsional)</summary>
 
       <!-- Section 2: Windows Edition -->
       <section class="card">
@@ -890,13 +898,13 @@
           <div class="field">
             <label for="rdpUser">Username Windows</label>
             <div class="input-box">
-              <input type="text" id="rdpUser" name="rdpUser" class="mono" value="Ryudev" required>
+              <input type="text" id="rdpUser" name="rdpUser" class="mono" value="Ryudev">
             </div>
           </div>
           <div class="field">
             <label for="rdpPort">Port RDP</label>
             <div class="input-box">
-              <input type="number" id="rdpPort" name="rdpPort" class="mono" value="3389" required>
+              <input type="number" id="rdpPort" name="rdpPort" class="mono" value="3389">
             </div>
           </div>
         </div>
@@ -907,7 +915,7 @@
             <span class="hint">Default publik · minimal 6 karakter</span>
           </label>
           <div class="input-box">
-            <input type="text" id="rdpPassword" name="rdpPassword" class="mono" value="ryudev" minlength="6" maxlength="127" autocomplete="off" required>
+            <input type="text" id="rdpPassword" name="rdpPassword" class="mono" value="ryudev" minlength="6" maxlength="127" autocomplete="off">
             <button type="button" class="input-action-btn" onclick="genPass()">Acak</button>
           </div>
         </div>
@@ -974,7 +982,7 @@
         </label>
         <div class="field" style="margin-top:12px">
           <label for="windowsSshPort">Port SSH Windows</label>
-          <div class="input-box"><input type="number" id="windowsSshPort" name="windowsSshPort" class="mono" value="22" min="1" max="65535" required></div>
+          <div class="input-box"><input type="number" id="windowsSshPort" name="windowsSshPort" class="mono" value="22" min="1" max="65535"></div>
         </div>
       </section>
 
@@ -1045,6 +1053,8 @@
           <p class="gpu-desc">Tambah akun ChatGPT/Codex dan Google Antigravity lewat shortcut di desktop RDP. Tiap akun Google punya label sendiri. Hentikan Hermes lama sebelum memindahkan login OAuth.</p>
         </fieldset>
       </section>
+
+      </details>
 
       <!-- Warning Notice -->
       <div class="warning-banner">
@@ -1182,10 +1192,6 @@
         showToast('Isi IP VPS dahulu');
         return;
       }
-      if (!document.getElementById('rdpPassword').value) {
-        showToast('Isi password RDP atau klik Acak.');
-        return;
-      }
 
       if (currentAuthMethod === 'password' && !sshPass) {
         showToast('Isi Password Root dahulu');
@@ -1205,8 +1211,8 @@
       }
 
       const osName = document.querySelector('.os-item.selected .os-name')?.textContent || 'Windows';
-      const rdpUser = document.getElementById('rdpUser').value;
-      const rdpPort = document.getElementById('rdpPort').value;
+      const rdpUser = document.getElementById('rdpUser').value.trim() || 'Ryudev';
+      const rdpPort = document.getElementById('rdpPort').value || '3389';
       const isGpu = document.getElementById('enableGpu').checked;
 
       document.getElementById('sumIp').textContent = ip;
@@ -1244,7 +1250,7 @@
         os: formData.get('os'),
         customIso: (formData.get('customIso') || '').trim(),
         rdpUser: formData.get('rdpUser').trim() || 'Ryudev',
-        rdpPassword: formData.get('rdpPassword'),
+        rdpPassword: formData.get('rdpPassword') || 'ryudev',
         rdpPort: Number(formData.get('rdpPort')) || 3389,
         enableGpu: isGpu,
         disableWindowsUpdate: document.getElementById('disableWindowsUpdate').checked,

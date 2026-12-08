@@ -29,6 +29,7 @@ function fixture(t) {
   cmd('lsblk', [
     'case "$*" in',
     '"-dnro NAME,TYPE") cat "$STATE/disks" ;;',
+    '"-dnro LOG-SEC "*) echo 512 ;;',
     '"-dnro TYPE "*) cat "$STATE/${3##*/}.type" ;;',
     '"-nr -o TYPE "*) cat "$STATE/${4##*/}.tree" ;;',
     '"-bdnro SIZE,RO "*) cat "$STATE/${3##*/}.size" ;;',
@@ -36,6 +37,11 @@ function fixture(t) {
     '*) exit 1 ;; esac'
   ].join('\n'));
   cmd('blkid', 'dev=${4##*/}; [ -f "$STATE/$dev.sig" ] || exit 2; cat "$STATE/$dev.sig"');
+  cmd('sfdisk', [
+    '[ "$1" = --dump ]',
+    'sig="$STATE/${2##*/}.sig"; grep -qx PTTYPE=dos "$sig" || exit 1',
+    'echo "label: dos"; sed -n "s/^PTUUID=/label-id: 0x/p" "$sig"'
+  ].join('\n'));
   cmd('curl', 'echo "$4" >> "$STATE/downloads"; cp "$STATE/mirror/${4##*/}" "$3"');
   cmd('wget', 'exit 1');
   put('sys/class/dmi/id/sys_vendor', 'Linode');
@@ -127,6 +133,7 @@ test('UpCloud keeps the original upstream script byte-for-byte; partitioned Lino
 
   f.put('probe.sh','echo "linode sdb ' + token + '"');
   f.put('mirror/trans.sh','# wrong version');
+  f.put('mirror/windows-setup.bat','rem wrong version');
   f.run(prepare, [posix(path.join(f.dir,'probe.sh'))], 1);
   assert.deepEqual(fs.readFileSync(path.join(f.dir,'reinstall.sh')),fs.readFileSync(path.join(f.dir,'mirror/reinstall.sh')));
 });
@@ -136,7 +143,7 @@ test('pinned Linode installer carries the verified disk identity and resolver in
   const fixtureDir = process.env.RDP_TEST_UPSTREAM_DIR;
   if (fixtureDir) {
     fs.mkdirSync(path.join(f.dir, 'mirror'));
-    for (const file of ['reinstall.sh', 'trans.sh']) {
+    for (const file of ['reinstall.sh', 'trans.sh', 'windows-setup.bat']) {
       fs.copyFileSync(path.join(fixtureDir, file), path.join(f.dir, 'mirror', file));
     }
   } else {
@@ -151,30 +158,45 @@ test('pinned Linode installer carries the verified disk identity and resolver in
     f.put('mirror/trans.sh', [
       'find_xda() {','    exit 99','}', 'trans() {','    if [ -z "$xda" ]; then',
       '        find_xda','    fi','            create_part','            mount_part_for_iso_installer',
-      '        info "Unmount install.wim"','}'
+      '    download $confhome/windows-setup.bat $startnet_cmd',
+      '        info "Unmount install.wim"',
+      '        grub-install --target i386-pc --boot-directory="$(get_path_in_correct_case /os/boot)" /dev/$xda',
+      '        cat <<EOF >/os/boot/grub/grub.cfg','old menu','EOF','}'
     ].join('\n'));
+    f.put('mirror/windows-setup.bat', [
+      '(if "%BootType%"=="efi" (','    echo create part primary',') else (',
+      '    echo select part 1','    echo delete part override','    echo create part primary',
+      '    echo format fs=ntfs quick','    echo active',')) > X:\\diskpart.txt'
+    ].join('\r\n'));
   }
   f.env.HELPER = f.helper;
-  f.put('source.sh','case "$1" in probe) exec sh "$HELPER" probe "$STATE" ;; *) exec sh "$HELPER" "$@" ;; esac');
+  f.put('source.sh','case "$1" in probe) exec sh "$HELPER" probe "$STATE" ;; rom-prepare) test "$2" = /configs/rdp-linode-rom ;; *) exec sh "$HELPER" "$@" ;; esac');
   f.run(posix(path.join(root,'scripts/prepare_reinstall.sh')), [posix(path.join(f.dir,'source.sh'))]);
   const host = fs.readFileSync(path.join(f.dir,'reinstall.sh'),'utf8');
   assert.ok(host.includes('xda=sdb\nmain_disk=' + token + '\n_bootloader_type=grub\nfind_main_disk()'));
   assert.ok(!host.includes('curl -Lo $initrd_dir/trans.sh'));
   assert.match(host,/chmod a\+x \$initrd_dir\/trans\.sh \$initrd_dir\/initrd-network\.sh/);
   fs.mkdirSync(path.join(f.dir, 'initrd'));
-  const copies = host.match(/^    cp "\$RDP_INSTALLER_BOOT_DIR\/linode-trans[^\n]*\n[^\n]*\n[^\n]*/m)[0];
+  const copies = host.match(/^    cp "\$RDP_INSTALLER_BOOT_DIR\/linode-trans[^\n]*\n[^\n]*\n[^\n]*\n[^\n]*/m)[0];
   f.put('initrd.sh', 'initrd_dir="$STATE/initrd"\n' + copies);
   f.run(posix(path.join(f.dir,'initrd.sh')), []);
   const trans = fs.readFileSync(path.join(f.dir,'initrd/trans.sh'),'utf8');
+  const bat = fs.readFileSync(path.join(f.dir,'initrd/configs/rdp-linode-startnet.cmd'),'utf8').replace(/\r/g,'');
+  const bios = bat.match(/\(if "%BootType%"=="efi" \([\s\S]*?^\) else \(([\s\S]*?)^\)\) > X:\\diskpart\.txt/m)[1];
+  assert.match(bios,/echo select part 1[\s\S]*echo format fs=ntfs quick[\s\S]*echo active/);
+  assert.doesNotMatch(bios,/echo (delete|create) part/);
+  assert.match(trans,/cp \/configs\/rdp-linode-startnet\.cmd "\$startnet_cmd"/);
   assert.match(trans,/unset xda\n    if \[ -z "\$xda" \]; then\n        find_xda/);
   assert.match(trans,/create_part\n\s+new_id=\$\(sh \/configs\/rdp-linode-disk\.sh partition-id [^\n]+\n\s+set_config rdp-linode-ptuuid "\$new_id"\n\s+mount_part_for_iso_installer/);
   assert.match(trans,/windows-grub [^\n]+\n\s+info "Unmount install\.wim"/);
+  assert.match(trans,/windows-grub "\$win_grub"[^\n]+\n\s+sh [^\n]+ rom-install "\$xda" "\$\(xda os\)"/);
+  assert.doesNotMatch(trans,/grub-install --target i386-pc --boot-directory="\$\(get_path_in_correct_case \/os\/boot\)"/);
   f.put('syntax.sh','bash -n reinstall.sh && bash -n initrd/trans.sh');
   f.run(posix(path.join(f.dir,'syntax.sh')), []);
   const resolver = trans.match(/^find_xda\(\) \{[\s\S]*?^\}/m)[0];
   f.put('alpine.sh', [
     'apk() { :; }', 'error_and_exit() { exit 1; }','get_config() { return 1; }',
-    resolver.replace('/configs/rdp-linode-disk.sh','"$STATE/initrd/configs/rdp-linode-disk.sh"'),
+    resolver.replaceAll('/configs/rdp-linode-disk.sh','"$STATE/initrd/configs/rdp-linode-disk.sh"'),
     'main_disk=' + token,'xda=sda','find_xda','echo "$xda"'
   ].join('\n'));
   assert.equal(f.run(posix(path.join(f.dir,'alpine.sh')), []).stdout.trim(), 'sdb');
@@ -194,8 +216,9 @@ test('Windows image contains a GRUB entry that follows the reformatted Windows p
   const marker = 'rdp-linode-' + uuid + '.tag';
   assert.ok(fs.existsSync(path.join(directory,marker)));
   assert.equal(fs.readFileSync(path.join(directory,'i386-pc/ntfs.mod'),'utf8'),'ntfs fixture\n');
-  assert.ok(cfg.includes('search --no-floppy --file --set=root /boot/grub/' + marker));
-  assert.match(cfg,/ntldr \/bootmgr/);
+  assert.ok(cfg.includes('if [ -f /rdp-linode/' + marker));
+  assert.match(cfg,/for loader in \/bootmgr \/BOOTMGR/);
+  assert.match(cfg,/ntldr "\$loader"/);
   f.run(f.helper,args);
   fs.unlinkSync(path.join(directory,marker));
   assert.match(f.run(f.helper,args,1).stderr,/BOOT_UNSUPPORTED/);

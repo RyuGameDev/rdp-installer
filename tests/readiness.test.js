@@ -171,7 +171,7 @@ test('poll API forwards safe summaries, never infers ready from elapsed time, an
   assert.doesNotMatch(JSON.stringify(res),/https|secret|testing!123/);
   connect=false;
   res=response(); await handler({method:'POST',body:{...body,startTime:Date.now()-86400000}},res);
-  assert.notEqual(res.data.status,'DONE'); assert.equal(res.data.rdpReady,false);
+  assert.equal(res.data.status,'WAITING_RDP'); assert.equal(res.data.rdpReady,false);
   ready=true;
   res=response(); await handler({method:'POST',body:{...body,enableSsh:true}},res);
   assert.equal(res.data.status,'DONE'); assert.equal(res.data.rdpReady,true); assert.equal(res.data.sshReady,true);
@@ -241,6 +241,10 @@ function browserHarness() {
 
 test('console keeps credentials empty until verified readiness and scrolls only its stepper', () => {
   const ui=browserHarness();
+  vm.runInContext("updateStepStatus('RAM_BOOT'); updateStepStatus('WAITING_RDP')",ui.context);
+  assert.equal(ui.elements.get('statusBadge').textContent,'Menunggu respons RDP');
+  assert.equal(ui.nodes[1].attributes['aria-current'],'step');
+  assert.equal(ui.nodes[3].attributes['aria-current'],undefined);
   for (const status of ['CONNECTING','RAM_BOOT','DOWNLOADING_OS','INSTALLING_OS','ERROR','DONE']) {
     vm.runInContext(`updateStepStatus('${status}', false)`,ui.context);
     assert.equal(ui.elements.get('rdpCard').classList.contains('show'),false);

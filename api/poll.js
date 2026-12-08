@@ -56,14 +56,12 @@ module.exports = async function handler(req, res) {
   }
 
   const raw = await readInstallLog(options);
-  if (raw !== null) {
+  if (raw && raw.trim()) {
     const status = raw.includes('[RDP_INSTALL_FAILED]') ? 'ERROR' : rebootStarted.test(raw) ? 'RAM_BOOT' : 'CONNECTING';
     return res.status(200).json({ success: true, status, rdpReady: false, rdpOpen: false, logs: publicLogs(raw) });
   }
-  const elapsed = options.startTime ? (Date.now() - Number(options.startTime)) / 1000 : 0;
   return res.status(200).json({
-    success: true, status: elapsed > 360 ? 'INSTALLING_OS' : 'DOWNLOADING_OS',
-    rdpReady: false, rdpOpen: false, estimated: true,
-    logs: [{ text: 'SSH instalasi terputus. Menunggu Windows; tahap saat ini masih perkiraan sampai layanan RDP merespons.', type: 'info' }]
+    success: true, status: 'WAITING_RDP', rdpReady: false, rdpOpen: false,
+    logs: [{ text: 'Log instalasi belum bisa dibaca. Menunggu respons RDP. Konsol VPS menampilkan kondisi boot saat ini.', type: 'info' }]
   });
 };
