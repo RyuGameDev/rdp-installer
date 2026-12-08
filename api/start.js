@@ -5,6 +5,7 @@ const { normalizeInstall, shellQuote } = require('../lib/install-options');
 const { createNotification } = require('../lib/notifications');
 const { buildWindowsAccessPatchSnippet } = require('../lib/windows-access');
 const { buildAgentStackPatchSnippet } = require('../lib/agent-stack');
+const { readStartupAsset } = require('../lib/windows-startup');
 
 const OS_MAP = {
   '1': { name: 'Windows 10 Pro (Original)', fallback: 'Windows 10 Pro', iso: 'https://pub-6dbb0a827a924e12aecd6e56406c953b.r2.dev/Windows10Pro.iso' },
@@ -110,15 +111,21 @@ fi
 echo "[✓] Dependencies selesai"
 echo "[*] Mendownload script reinstall..."
 echo "⬇️ Downloading reinstall script..."
-curl -sSL -O https://raw.githubusercontent.com/bin456789/reinstall/main/reinstall.sh || wget -qO reinstall.sh https://raw.githubusercontent.com/bin456789/reinstall/main/reinstall.sh
-chmod +x reinstall.sh
+RDP_INSTALLER_BOOT_DIR=$(mktemp -d /tmp/rdp-boot.XXXXXXXX)
+export RDP_INSTALLER_BOOT_DIR
+trap 'rm -rf -- "$RDP_INSTALLER_BOOT_DIR"' EXIT
+cat > "$RDP_INSTALLER_BOOT_DIR/linode_disk.sh" <<'RDP_DISK_HELPER'
+${readStartupAsset('linode_disk.sh')}
+RDP_DISK_HELPER
+cat > "$RDP_INSTALLER_BOOT_DIR/prepare_reinstall.sh" <<'RDP_PREPARE_REINSTALL'
+${readStartupAsset('prepare_reinstall.sh')}
+RDP_PREPARE_REINSTALL
+sh "$RDP_INSTALLER_BOOT_DIR/prepare_reinstall.sh" "$RDP_INSTALLER_BOOT_DIR/linode_disk.sh"
 echo "[✓] reinstall.sh berhasil didownload"
 ${policyPatchSnippet}
 ${gpuPatchSnippet}
 ${accessPatchSnippet}
 ${agentPatchSnippet}
-DISK_DEV=\$(lsblk -dn -o NAME,TYPE | grep -E 'disk' | head -n1 | awk '{print \$1}')
-echo "[*] Disk terdeteksi: /dev/\$DISK_DEV"
 echo "[*] Menjalankan instalasi Windows..."
 echo "🚀 Running Windows installer..."
 
@@ -154,6 +161,7 @@ echo "Tunggu 15-30 menit lalu akses RDP ke: ${ip}:${rdpPort}"
 echo "====================================="
 echo "🔄 VPS reboot — tunggu 15–30 menit sebelum RDP..."
 sleep 3
+echo '[RDP_REBOOTING]'
 reboot
 `;
 

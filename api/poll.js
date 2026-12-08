@@ -1,7 +1,7 @@
 const { Client } = require('ssh2');
 const { checkRdpReady, isPublicIpv4, validPort } = require('../lib/rdp-ready');
 const { checkWindowsSsh } = require('../lib/windows-ssh');
-const { publicLogs } = require('../lib/public-logs');
+const { publicLogs, rebootStarted } = require('../lib/public-logs');
 const { isEnabled } = require('../lib/windows-policy');
 
 function readInstallLog(options) {
@@ -57,7 +57,7 @@ module.exports = async function handler(req, res) {
 
   const raw = await readInstallLog(options);
   if (raw !== null) {
-    const status = raw.includes('[RDP_INSTALL_FAILED]') ? 'ERROR' : /reboot/i.test(raw) ? 'RAM_BOOT' : 'CONNECTING';
+    const status = raw.includes('[RDP_INSTALL_FAILED]') ? 'ERROR' : rebootStarted.test(raw) ? 'RAM_BOOT' : 'CONNECTING';
     return res.status(200).json({ success: true, status, rdpReady: false, rdpOpen: false, logs: publicLogs(raw) });
   }
   const elapsed = options.startTime ? (Date.now() - Number(options.startTime)) / 1000 : 0;

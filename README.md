@@ -1,6 +1,6 @@
 # 🖥️ Windows VPS RDP Auto Installer & Web Console
 
-Sistem otomatisasi lengkap untuk mengubah VPS Linux (Ubuntu, Debian, CentOS, AlmaLinux, Rocky) menjadi Windows RDP tanpa memerlukan akses VNC / recovery panel provider.
+Sistem otomatisasi untuk mengubah VPS Linux (Ubuntu, Debian, CentOS, AlmaLinux, Rocky) menjadi Windows RDP.
 
 Dilengkapi dengan:
 1. **Interactive Bash Script (`scripts/windows_installer.sh`)** untuk eksekusi langsung via terminal VPS.
@@ -60,6 +60,12 @@ rdp installer/
 * `[5]` Windows Server 2022 Datacenter
 * `[6]` Windows Server 2025 Datacenter
 * `[7]` Custom Windows ISO (Direct URL)
+
+## Deteksi disk Linode
+
+Web dan CLI mendeteksi provider dan layout disk di VPS. Pada Linode x86_64 BIOS dengan GRUB 2 dan root ext4 langsung di disk, installer mencocokkan UUID dan ukuran disk sekali lagi setelah masuk Alpine. Jika ada disk duplikat atau identitasnya berubah, pemasangan berhenti sebelum partisi dibuat. UpCloud dan VPS dengan root pada partisi mengikuti alur instalasi standar.
+
+Gunakan profil **GRUB 2** untuk boot pertama dari Linux. Jika konsol Linode berhenti di prompt GRUB saat memulai Windows Setup atau Windows sesudah Alpine menyiapkan disk, pilih **Direct Disk** dengan disk sistem sebagai disk boot di profil Linode. [Pengaturan kernel Linode](https://techdocs.akamai.com/cloud-computing/docs/manage-the-kernel-on-a-compute-instance)
 
 ## Chrome ANGLE / D3D11 WARP
 

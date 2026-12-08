@@ -234,8 +234,10 @@ fi
 
 # 3. Download bin456789/reinstall core script
 echo -e "${BLUE}[*] Mendownload script reinstall...${NC}"
-curl -sSL -O https://raw.githubusercontent.com/bin456789/reinstall/main/reinstall.sh || wget -qO reinstall.sh https://raw.githubusercontent.com/bin456789/reinstall/main/reinstall.sh
-chmod +x reinstall.sh
+RDP_INSTALLER_BOOT_DIR=$(mktemp -d /tmp/rdp-boot.XXXXXXXX)
+export RDP_INSTALLER_BOOT_DIR
+trap 'rm -rf -- "$RDP_INSTALLER_BOOT_DIR"' EXIT
+sh "$SCRIPT_DIR/prepare_reinstall.sh" "$SCRIPT_DIR/linode_disk.sh"
 echo -e "${GREEN}[✓] reinstall.sh berhasil didownload${NC}"
 
 # Embed the same payload used by the web installers.
@@ -246,11 +248,7 @@ if [ "$ENABLE_GPU" = true ]; then
     sh "$SCRIPT_DIR/prepare_gpu.sh" reinstall.sh "$SCRIPT_DIR/enable_software_gpu.ps1"
 fi
 
-# 4. Detect Disk
-PRIMARY_DISK=$(lsblk -dn -o NAME,TYPE | grep -E 'disk' | head -n1 | awk '{print $1}')
-echo -e "${BLUE}[*] Disk terdeteksi: /dev/$PRIMARY_DISK${NC}"
-
-# 5. Execute Installation Configuration
+# 4. Execute Installation Configuration
 echo -e "${GREEN}[*] Menjalankan instalasi Windows...${NC}"
 echo -e "${YELLOW}[*] VPS akan masuk ke Alpine Linux Netboot di RAM, memformat disk, dan menginstall driver VirtIO.${NC}"
 echo -e "${YELLOW}[*] Proses ini membutuhkan waktu sekitar 15-30 menit.${NC}"
@@ -285,4 +283,5 @@ echo -e "${YELLOW}🔄 Rebooting sekarang...${NC}"
 
 # Trigger system reboot to boot into Alpine Netboot RAM
 sleep 2
+echo '[RDP_REBOOTING]'
 reboot
