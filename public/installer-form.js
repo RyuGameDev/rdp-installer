@@ -1,0 +1,99 @@
+(() => {
+  const form = document.getElementById('installForm');
+  const field = id => document.getElementById(id);
+  const toolBoxes = new Map();
+  const groups = new Map();
+  for (const tool of developerTools.catalog) {
+    if (!groups.has(tool.group)) {
+      const group = document.createElement('fieldset');
+      group.className = 'tool-group';
+      const legend = document.createElement('legend');
+      legend.textContent = tool.group;
+      const grid = document.createElement('div');
+      grid.className = 'tool-grid';
+      group.append(legend, grid);
+      field('developerOptions').append(group);
+      groups.set(tool.group, grid);
+    }
+    const label = document.createElement('label');
+    label.className = 'tool-choice';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.name = 'developerTools';
+    input.value = tool.id;
+    const name = document.createElement('span');
+    name.textContent = tool.label;
+    if (tool.note) {
+      const note = document.createElement('small');
+      note.textContent = tool.note;
+      name.append(note);
+    }
+    label.append(input, name);
+    groups.get(tool.group).append(label);
+    toolBoxes.set(tool.id, input);
+  }
+
+  const saved = browserHistory.getPreferences();
+  if (saved) {
+    for (const name of preferenceFields.radios) {
+      const radio = Array.from(form.querySelectorAll('input[name="' + name + '"]')).find(el => el.value === saved[name]);
+      if (radio) {
+        radio.checked = true;
+        radio.dispatchEvent(new Event('change', {bubbles: true}));
+        const card = radio.closest('.os-item,.provider-item');
+        if (card) form.querySelectorAll('input[name="' + name + '"]').forEach(el => {
+          el.closest('.os-item,.provider-item')?.classList.toggle('selected', el.checked);
+        });
+      }
+    }
+    for (const key of preferenceFields.text) if (field(key) && saved[key] !== undefined) field(key).value = saved[key];
+    for (const key of preferenceFields.checks) {
+      if (field(key) && saved[key] !== undefined) {
+        field(key).checked = saved[key];
+        field(key).dispatchEvent(new Event('change', {bubbles: true}));
+      }
+    }
+    setAuthMethod(saved.authMethod);
+    for (const [id, box] of toolBoxes) box.checked = saved.developerTools.includes(id);
+  }
+
+  function savePreferences() {
+    const values = {authMethod: currentAuthMethod, developerTools: Array.from(toolBoxes).filter(([, el]) => el.checked).map(([id]) => id)};
+    for (const key of preferenceFields.text) if (field(key)) values[key] = field(key).value;
+    for (const key of preferenceFields.checks) if (field(key)) values[key] = field(key).checked;
+    for (const name of preferenceFields.radios) values[name] = form.querySelector('input[name="' + name + '"]:checked')?.value;
+    browserHistory.setPreferences(values);
+  }
+  form.addEventListener('input', savePreferences);
+  form.addEventListener('change', savePreferences);
+  for (const id of ['tabPass','tabKey']) field(id).addEventListener('click', savePreferences);
+  form.querySelectorAll('.os-item,.provider-item').forEach(el => el.addEventListener('click', savePreferences));
+
+  function renderHistory() {
+    const jobs = browserHistory.list();
+    const box = field('jobHistoryList');
+    field('jobHistory').hidden = !jobs.length;
+    box.replaceChildren();
+    for (const job of jobs) {
+      const row = document.createElement('div');
+      row.className = 'saved-job';
+      const link = document.createElement('a');
+      link.href = '/console.html?job=' + encodeURIComponent(job.id);
+      link.textContent = job.ip + ' · ' + job.osName;
+      const detail = document.createElement('small');
+      detail.textContent = installStates[job.status] + ' · ' + new Date(job.checkedAt || job.startTime).toLocaleString('id-ID');
+      link.append(detail);
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = 'Hapus riwayat';
+      remove.setAttribute('aria-label', 'Hapus riwayat lokal ' + job.ip);
+      remove.addEventListener('click', () => { browserHistory.forget(job.id); renderHistory(); });
+      row.append(link, remove);
+      box.append(row);
+    }
+  }
+  browserHistory.open(null); // Migrate an installation still open in a tab from the previous version.
+  renderHistory();
+  window.addEventListener('pageshow', renderHistory);
+  window.addEventListener('storage', renderHistory);
+})();

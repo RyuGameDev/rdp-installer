@@ -214,7 +214,7 @@ test('actual RDP negotiation and TLS handshake succeed with fragmented TCP respo
   assert.equal(await checkRdpReady('127.0.0.1',server.address().port,2000),true);
 });
 
-function browserHarness() {
+function browserHarness(options = {}) {
   const html=fs.readFileSync(path.join(root,'public/console.html'),'utf8');
   const elements=new Map();
   function element() {
@@ -228,13 +228,20 @@ function browserHarness() {
   const nodes=Array.from({length:5},(_,i)=>Object.assign(element(),{getBoundingClientRect(){return {left:i*150,width:120};}}));
   const separators=Array.from({length:4},element);
   const wrap={scrollLeft:0,clientWidth:300,lastScroll:null,getBoundingClientRect(){return {left:0};},scrollTo(value){this.lastScroll=value;}};
+  const legacy={...body,rdpPort:3389,enableGpu:false,osName:'Windows',startTime:Date.now()};
+  const local=options.local || new Map(), tab=options.tab || new Map([['rdp_session',JSON.stringify(legacy)]]);
+  const storage = store => ({get length(){return store.size;}, key:i=>Array.from(store.keys())[i],
+    getItem:k=>store.get(k)??null, setItem:(k,v)=>store.set(k,v), removeItem:k=>store.delete(k)});
   const context=vm.createContext({
     Date,Set,JSON,document:{getElementById(id){if(!elements.has(id))elements.set(id,element());return elements.get(id);},
       querySelectorAll(selector){return selector==='.step-node'?nodes:separators;},querySelector(){return wrap;},createElement:element},
-    window:{matchMedia:()=>({matches:false})},setInterval:()=>1,clearInterval(){},setTimeout(){},
-    sessionStorage:{getItem:()=>JSON.stringify({...body,rdpPort:3389,enableGpu:false,osName:'Windows',startTime:Date.now()})},
-    fetch:()=>new Promise(()=>{})
+    window:{matchMedia:()=>({matches:false}),location:{search:options.search || '', hash:''},history:{replaceState(){}},
+      localStorage:storage(local),sessionStorage:storage(tab)},
+    URLSearchParams,crypto:require('node:crypto').webcrypto,setInterval:()=>1,clearInterval(){},setTimeout(){},
+    fetch:options.fetch || (()=>new Promise(()=>{}))
   });
+  for(const file of ['developer-tools','install-events','install-history'])
+    vm.runInContext(fs.readFileSync(path.join(root,'public',file+'.js'),'utf8'),context);
   vm.runInContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],context);
   return {context,elements,wrap,nodes,html};
 }
@@ -262,4 +269,33 @@ test('console keeps credentials empty until verified readiness and scrolls only 
   assert.match(form,/tunnelCredentials/);
   assert.doesNotMatch(form,/hermesTelegramToken|9router/i);
   assert.doesNotMatch(form,/TELEGRAM_BOT_TOKEN|TELEGRAM_CHAT_ID|notifyTicket/);
+});
+
+test('a reopened console restores last activity, polls without saved secrets, and rechecks readiness', async () => {
+  const local=new Map();
+  const first=browserHarness({local,fetch:async()=>({ok:true,json:async()=>({status:'RAM_BOOT',rdpReady:false,
+    logs:[{text:'Installer meminta VPS reboot. Menunggu Windows.'},{text:'https://secret.example/raw'}]})})});
+  await new Promise(setImmediate);
+  const id=vm.runInContext('job.id',first.context);
+  const progressText=first.elements.get('logList').children.map(el=>el.innerHTML);
+  assert.equal(progressText.length,2);
+  assert.doesNotMatch(JSON.stringify([...local]),/test-only|local-test|testing!123|secret\.example|sshPassword|rdpPassword|sshKey/);
+  let complete,request;
+  const restored=browserHarness({local,tab:new Map(),search:'?job='+id,fetch:async(url,opts)=>{
+    request=JSON.parse(opts.body);
+    return new Promise(resolve=>{complete=resolve;});
+  }});
+  assert.equal(restored.elements.get('statusBadge').textContent,'2. Masuk RAM Engine · tersimpan');
+  assert.deepEqual(restored.elements.get('logList').children.map(el=>el.innerHTML),progressText);
+  assert.equal(restored.elements.get('rdpPass').textContent,'-');
+  assert.equal(request.ip,body.ip);
+  assert.equal(Object.hasOwn(request,'sshKey') || Object.hasOwn(request,'rdpPassword'),false);
+  complete({ok:true,json:async()=>({status:'DONE',rdpReady:true,logs:[]})});
+  await new Promise(setImmediate);
+  assert.equal(restored.elements.get('rdpCard').classList.contains('show'),true);
+  assert.equal(restored.elements.get('copyRdpPass').hidden,true);
+  assert.match(restored.elements.get('rdpPass').textContent,/password yang dipilih/);
+  const again=browserHarness({local,tab:new Map(),search:'?job='+id});
+  assert.match(again.elements.get('statusBadge').textContent,/tersimpan/);
+  assert.equal(again.elements.get('rdpCard').classList.contains('show'),false);
 });

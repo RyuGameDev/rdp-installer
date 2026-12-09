@@ -82,9 +82,9 @@ test('form preserves the RDP default, retries identical chunks, and saves no mig
   const ctx = vm.createContext({
     document:{getElementById:byId,querySelectorAll:()=>[],querySelector:()=>null},
     crypto:crypto.webcrypto, Blob, window:{addEventListener(){},location:{}},
-    FormData:class { get(id){return byId(id).value;} },
+    FormData:class { get(id){return byId(id).value;} getAll(){return [];} },
     FileReader:class {async readAsDataURL(file){this.result='data:;base64,'+Buffer.from(await file.arrayBuffer()).toString('base64');this.onload();}},
-    sessionStorage:{setItem(_,data){saved=JSON.parse(data);}},setTimeout(){},
+    browserHistory:{start(session){saved=session;return {url:'/console.html?job=test-install'};}},setTimeout(){},
     async fetch(url,req) {
       const body=JSON.parse(req.body);
       if(url==='/api/hermes-upload') {parts.push(body); return {ok:parts.length!==1,status:parts.length===1?502:200};}

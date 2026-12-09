@@ -1,5 +1,6 @@
 const { isEnabled, buildWindowsPolicyPatchSnippet } = require('../lib/windows-policy');
 const { buildGpuPatchSnippet } = require('../lib/gpu-setup');
+const { buildDeveloperToolsPatchSnippet } = require('../lib/developer-tools');
 const { Client } = require('ssh2');
 const { normalizeInstall, shellQuote } = require('../lib/install-options');
 const { createNotification } = require('../lib/notifications');
@@ -126,6 +127,7 @@ ${policyPatchSnippet}
 ${gpuPatchSnippet}
 ${accessPatchSnippet}
 ${agentPatchSnippet}
+${buildDeveloperToolsPatchSnippet(options)}
 echo "[*] Menjalankan instalasi Windows..."
 echo "🚀 Running Windows installer..."
 
@@ -234,6 +236,7 @@ reboot
         osName: osData.name,
         rdpPort: Number(rdpPort) || 3389,
         enableGpu: gpuActive,
+        developerTools: options.developerTools,
         disableWindowsUpdate: updateDisabled,
         disableCrashReboot: crashRebootDisabled,
         enableSsh,

@@ -3,6 +3,7 @@ const { checkRdpReady, isPublicIpv4, validPort } = require('../lib/rdp-ready');
 const { checkWindowsSsh } = require('../lib/windows-ssh');
 const { publicLogs, rebootStarted } = require('../lib/public-logs');
 const { isEnabled } = require('../lib/windows-policy');
+const events = require('../public/install-events');
 
 function readInstallLog(options) {
   return new Promise(resolve => {
@@ -51,17 +52,18 @@ module.exports = async function handler(req, res) {
       ? await checkWindowsSsh(options) : false;
     return res.status(200).json({
       success: true, status: 'DONE', rdpReady: true, rdpOpen: true, sshReady,
-      logs: [{ text: 'Layanan RDP merespons dan koneksi TLS berhasil.', type: 'success' }]
+      logs: [{ text: events.tls[0], type: events.tls[1] }]
     });
   }
 
-  const raw = await readInstallLog(options);
+  const canReadLog = Boolean(options.sshPassword || options.sshKey);
+  const raw = canReadLog ? await readInstallLog(options) : null;
   if (raw && raw.trim()) {
     const status = raw.includes('[RDP_INSTALL_FAILED]') ? 'ERROR' : rebootStarted.test(raw) ? 'RAM_BOOT' : 'CONNECTING';
     return res.status(200).json({ success: true, status, rdpReady: false, rdpOpen: false, logs: publicLogs(raw) });
   }
   return res.status(200).json({
     success: true, status: 'WAITING_RDP', rdpReady: false, rdpOpen: false,
-    logs: [{ text: 'Log instalasi belum bisa dibaca. Menunggu respons RDP. Konsol VPS menampilkan kondisi boot saat ini.', type: 'info' }]
+    logs: canReadLog ? [{ text: events.waiting[0], type: events.waiting[1] }] : []
   });
 };

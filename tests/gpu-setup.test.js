@@ -148,6 +148,37 @@ for (const enabled of [false, true]) for (const updates of [false, true]) for (c
   });
 }
 
+test('selected developer tools travel through API, initrd and protected Windows startup file', async t => {
+  const captured = [];
+  const options = {ip:'192.0.2.10',sshPassword:'test-only',rdpUser:'Code.User',
+    enableSsh:false,enableGpu:false,disableWindowsUpdate:false,developerTools:['python','node','python','antigravity']};
+  const res = {setHeader(){},status(code){this.code=code;return this;},json(value){this.body=value;}};
+  await loadApi(captured)({method:'POST',body:options},res);
+  assert.equal(res.code,200);
+  assert.deepEqual(Array.from(res.body.data.developerTools),['antigravity','node','python']);
+  const bundle = require('../lib/developer-tools').buildDeveloperToolsPatchSnippet(normalizeInstall(options));
+  assert.ok(captured[1].includes(bundle));
+  assert.equal(require('../lib/developer-tools').buildDeveloperToolsPatchSnippet({}), '');
+  const dir=fixture(t,original);
+  fs.writeFileSync(path.join(dir,'bundle.sh'),bundle);
+  run(dir,'sh bundle.sh');
+  run(dir,'sh ' + quote(patcher(dir)) + ' initrd/trans.sh');
+  const drive=path.join(dir,'Windows disk');
+  fs.mkdirSync(path.join(drive,'Windows/System32'),{recursive:true});
+  run(dir,'os_dir=' + quote(unixPath(drive)) + '; export os_dir; sh initrd/trans.sh');
+  const ps=fs.readFileSync(path.join(drive,'Windows/System32/rdp-developer-tools.ps1'),'utf8');
+  const selection=ps.match(/FromBase64String\('([A-Za-z0-9+/=]+)'\)/)[1];
+  assert.deepEqual(JSON.parse(Buffer.from(selection,'base64')), {user:'Code.User',tools:['antigravity','node','python']});
+  assert.doesNotMatch(ps,/test-only|@@DEVELOPER_SELECTION@@/);
+  assert.ok(fs.readFileSync(path.join(drive,'windows-developer-tools.bat'),'utf8').includes('"%SystemRoot%\\System32\\rdp-developer-tools.ps1" -Register'));
+  for(const invalid of ['node',['unknown'],['git;whoami'],[{}]]) {
+    const unexpected=[];
+    await loadApi(unexpected)({method:'POST',body:{...options,developerTools:invalid}},res);
+    assert.equal(res.code,400);
+    assert.equal(unexpected.length,0);
+  }
+});
+
 test('download endpoint returns the actual source and rejects non-GET requests', () => {
   for (const [handler, expected] of [[require('../api/gpu-script'), getGpuScript()], [require('../api/windows-policy-script'), getWindowsPolicyScript()]]) {
   for (const method of ['GET', 'POST']) {
@@ -172,9 +203,10 @@ test('form defaults enable update policy and SSH, and submits actual choices', a
     const fields = { ip:'192.0.2.10', sshUser:'root', sshPort:'22', sshPassword:'test-only', os:'1', rdpUser:'test', rdpPassword:'test-only', rdpPort:'3389', windowsSshPort:'2222' };
     const elements = { btnConfirmSubmit:{}, installForm:{}, enableGpu:{checked:false}, enableAgentStack:{checked:false}, disableWindowsUpdate:{checked:updates}, disableCrashReboot:{checked:crash}, enableSsh:{checked:ssh} };
     await vm.runInNewContext('(' + submit + ')()', {
-      FormData: class { get(name) { return fields[name] || ''; } },
+      FormData: class { get(name) { return fields[name] || ''; } getAll() { return ['node','python']; } },
       document: { getElementById(id) { return elements[id]; }, querySelector() { return {textContent:'Windows 10 Pro'}; } },
-      currentAuthMethod:'password', agentStackForm:{read:async()=>({enableAgentStack:false})}, sessionStorage:{setItem(key,value) { session=JSON.parse(value); }},
+      currentAuthMethod:'password', agentStackForm:{read:async()=>({enableAgentStack:false})},
+      browserHistory:{start(value) { session=value; return {url:'/console.html?job=test-install'}; }},
       window:{location:{}}, fetch:async (url, options) => { request=JSON.parse(options.body); return {status:200,json:async()=>({success:true})}; },
       alert(message) { throw new Error(message); }
     });
@@ -183,6 +215,7 @@ test('form defaults enable update policy and SSH, and submits actual choices', a
       assert.equal(actual.disableCrashReboot, crash);
       assert.equal(actual.enableSsh, ssh);
       assert.equal(actual.windowsSshPort, 2222);
+      assert.equal(Array.from(actual.developerTools).join(','), 'node,python');
     }
   }
 });
@@ -202,10 +235,10 @@ test('web deploy only needs VPS connection and password or PEM with Windows opti
     let request;
     const fields = { ip:'192.0.2.10', sshPort:'22', sshUser:'root', sshPassword:'test-only', sshKey:'test-key' };
     await vm.runInNewContext('(' + submit + ')()', {
-      FormData: class { get(k) { return fields[k] || ''; } },
+      FormData: class { get(k) { return fields[k] || ''; } getAll() { return []; } },
       document: { getElementById:()=>({checked:false}), querySelector:()=>null },
       currentAuthMethod:method, agentStackForm:{read:async()=>({enableAgentStack:false})},
-      sessionStorage:{setItem(){}}, window:{location:{}},
+      browserHistory:{start:()=>({url:'/console.html?job=test-install'})}, window:{location:{}},
       fetch:async (url, opts) => { request=JSON.parse(opts.body); return {status:200,json:async()=>({success:true})}; },
       alert:msg=>{throw Error(msg);}
     });

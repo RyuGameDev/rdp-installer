@@ -147,6 +147,15 @@
       padding: 14px 0;
       font-weight: 600;
     }
+    .tool-group { border: 0; margin: 16px 0 0; padding: 0; }
+    .tool-group legend { font-weight: 600; font-size: 13px; }
+    .tool-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; margin-top: 8px; }
+    .tool-choice { display: flex; align-items: baseline; gap: 9px; border: 1px solid var(--card-border); border-radius: 8px; padding: 10px; cursor: pointer; font-size: 13px; }
+    .tool-choice small, .saved-job small { display: block; color: var(--text-muted); line-height: 1.5; margin-top: 3px; }
+    .saved-job { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+    .saved-job + .saved-job { border-top: 1px solid var(--card-border); }
+    .saved-job a { flex: 1; color: var(--text); }
+    .saved-job button { background: transparent; border: 0; color: var(--text-muted); padding: 7px; cursor: pointer; }
     .card-title {
       font-size: 13px;
       font-weight: 700;
@@ -740,6 +749,10 @@
       <p>Otomatisasi penginstalan Windows di VPS Linux (Ubuntu / Debian / Alma / CentOS) via Alpine Netboot RAM.</p>
     </div>
 
+    <section class="card" id="jobHistory" aria-labelledby="historyTitle" hidden>
+      <h2 class="card-title" id="historyTitle">Lanjutkan instalasi</h2>
+      <div id="jobHistoryList"></div>
+    </section>
     <form id="installForm">
 
       <!-- Section 1: VPS SSH Target -->
@@ -1054,6 +1067,11 @@
         </fieldset>
       </section>
 
+      <section class="card" aria-labelledby="developerToolsTitle">
+        <h2 class="card-title" id="developerToolsTitle">Developer tools</h2>
+        <p class="gpu-desc">Pilih yang ingin dipasang saat login RDP pertama. Paket memakai Chocolatey di VPS, kecuali ChatGPT yang memakai Microsoft Store.</p>
+        <div id="developerOptions"></div>
+      </section>
       </details>
 
       <!-- Warning Notice -->
@@ -1096,6 +1114,7 @@
         <div class="summary-line"><span>Restart setelah crash:</span><strong id="sumCrash">Bawaan Windows</strong></div>
         <div class="summary-line"><span>SSH Windows:</span><strong id="sumSsh">Aktif, akun sama dengan RDP</strong></div>
         <div class="summary-line"><span>Hermes</span><strong id="sumAgent">Nonaktif</strong></div>
+        <div class="summary-line"><span>Developer tools</span><strong id="sumDeveloperTools">Tidak dipilih</strong></div>
       </div>
 
       <div class="modal-actions">
@@ -1108,6 +1127,9 @@
   <div class="toast" id="toastBox"></div>
 
   <script src="/agent-stack.js"></script>
+  <script src="/developer-tools.js"></script>
+  <script src="/install-events.js"></script>
+  <script src="/install-history.js"></script>
   <script>
     // Radio selection styling
     const osItems = document.querySelectorAll('.os-item');
@@ -1205,6 +1227,8 @@
 
       try {
         document.getElementById('sumAgent').textContent = agentStackForm.summary();
+        const picked = new FormData(document.getElementById('installForm')).getAll('developerTools');
+        document.getElementById('sumDeveloperTools').textContent = developerTools.labels(picked).join(', ') || 'Tidak dipilih';
       } catch (error) {
         showToast(error.message);
         return;
@@ -1249,6 +1273,7 @@
         sshKey: currentAuthMethod === 'key' ? (formData.get('sshKey') || '').trim() : '',
         os: formData.get('os'),
         customIso: (formData.get('customIso') || '').trim(),
+        developerTools: formData.getAll('developerTools'),
         rdpUser: formData.get('rdpUser').trim() || 'Ryudev',
         rdpPassword: formData.get('rdpPassword') || 'ryudev',
         rdpPort: Number(formData.get('rdpPort')) || 3389,
@@ -1286,12 +1311,9 @@
 
         const data = await res.json();
         if (data.success) {
-          sessionStorage.setItem('rdp_session', JSON.stringify(session));
-          if (data.consoleUrl) {
-            window.location.href = data.consoleUrl;
-          } else {
-            window.location.href = '/console.html';
-          }
+          session.startTime = data.data?.startedAt || session.startTime;
+          session.authMethod = currentAuthMethod;
+          window.location.href = browserHistory.start(session).url;
         } else {
           alert('Gagal: ' + (data.message || 'Koneksi ditolak'));
           btn.disabled = false;
@@ -1306,5 +1328,6 @@
       }
     }
   </script>
+  <script src="/installer-form.js"></script>
 </body>
 </html>

@@ -69,6 +69,14 @@ Untuk layout Linode ini, biarkan profil **GRUB 2** bawaan tetap aktif. ROM provi
 
 Form web cukup diisi dengan IP, port, dan autentikasi SSH. Edisi Windows, akun RDP, dan fitur tambahan berada di **Pengaturan Windows (opsional)**. Saat log instalasi tidak dapat dibaca, web menampilkan **Menunggu respons RDP** sampai layanan bisa diverifikasi.
 
+## Developer tools dan riwayat instalasi
+
+Di **Pengaturan Windows (opsional) → Developer tools**, centang aplikasi dan bahasa yang dibutuhkan. Semua pilihan awal kosong. Windows menjadwalkan pemasangan untuk akun RDP pada login pertama. Hasil dan pesan kegagalan tiap paket ada di shortcut **Status developer tools** di desktop. Paket yang gagal dicoba lagi saat login berikutnya.
+
+Pilihannya mencakup VS Code, Google Antigravity IDE, ChatGPT Desktop, Node.js LTS dan npm melalui nvm-windows, CPython 3.13 melalui uv, Rust stable dan Cargo, Go, PHP CLI, serta Git. Rust menyertakan MSVC Build Tools dan Windows SDK. ChatGPT memakai Microsoft Store melalui WinGet pada Windows 10/11. Hasil pada image Tiny bergantung pada komponen Store yang tersedia. [Distribusi ChatGPT untuk Windows](https://help.openai.com/en/articles/9982051-using-the-chatgpt-windows-app)
+
+Browser mengingat pilihan form dan delapan instalasi terbaru. Buka **Lanjutkan instalasi** di halaman awal dengan profil browser yang sama untuk melihat IP, waktu, tahap terakhir, dan log yang sudah diterima. Pemantauan dimulai lagi saat konsol dibuka. Password, private key, URL ISO, dan unggahan tidak masuk ke riwayat permanen. Untuk membaca log SSH Linux setelah menutup browser, buka **Baca kembali log SSH**. Waktu selesai yang ditampilkan mengikuti saat web pertama kali mendeteksi RDP.
+
 ## Chrome ANGLE / D3D11 WARP
 
 Opsi `--gpu` / **Siapkan Chrome ANGLE / WARP** menambahkan setup Chrome pada startup Windows, setelah skrip jaringan. File PowerShell disertakan langsung dalam installer; Windows tidak mengunduh skrip dari repositori GitHub privat. Untuk mode CLI, salin seluruh folder `scripts`, bukan hanya `windows_installer.sh`.

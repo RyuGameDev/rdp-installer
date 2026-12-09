@@ -403,6 +403,10 @@
       line-height: 1.4;
     }
 
+    .resume-note { color: var(--text-muted); font-size: 13px; line-height: 1.5; margin: 0 0 14px; }
+    #resumeAuth summary { cursor: pointer; }
+    #resumeAuth input, #resumeAuth textarea { display: block; width: 100%; max-width: 440px; padding: 8px; margin: 8px 0; }
+    #resumeAuth [hidden] { display: none; }
     /* Toast */
     .toast {
       position: fixed;
@@ -461,11 +465,19 @@
         <div class="meta-val" id="infoStart">-</div>
       </div>
       <div class="meta-item">
-        <div class="meta-label">Elapsed</div>
+        <div class="meta-label" id="elapsedLabel">Sejak mulai</div>
         <div class="meta-val" id="infoElapsed">0m 0s</div>
       </div>
     </div>
 
+    <p class="resume-note" id="syncNote" role="status"></p>
+    <details class="resume-note" id="resumeAuth" hidden>
+      <summary>Baca kembali log SSH</summary>
+      <label id="resumeAuthLabel" for="resumePassword">Password SSH VPS</label>
+      <input id="resumePassword" type="password" autocomplete="off" hidden>
+      <textarea id="resumeKey" rows="3" spellcheck="false" autocomplete="off" hidden></textarea>
+      <button type="button" class="term-btn" onclick="resumeLogAccess()">Lanjutkan pemantauan log</button>
+    </details>
     <!-- Stepper (Responsive Horizontal) -->
     <div class="stepper-wrap">
       <div class="stepper" id="stepper">
@@ -524,7 +536,7 @@
             <div class="rdp-item-label">Password</div>
             <div class="rdp-item-val" id="rdpPass">-</div>
           </div>
-          <button type="button" class="btn-copy-chip" onclick="copyValue('rdpPass', this)">Salin</button>
+          <button type="button" class="btn-copy-chip" id="copyRdpPass" onclick="copyValue('rdpPass', this)">Salin</button>
         </div>
       </div>
 
@@ -558,6 +570,9 @@
 
   <div class="toast" id="toast"></div>
 
+  <script src="/developer-tools.js"></script>
+  <script src="/install-events.js"></script>
+  <script src="/install-history.js"></script>
   <script>
     const STEPS = ["CONNECTING", "RAM_BOOT", "DOWNLOADING_OS", "INSTALLING_OS", "DONE"];
     const LABELS = {
@@ -617,17 +632,16 @@
       return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
 
-    function updateStepStatus(status, verifiedReady = false) {
+    function updateStepStatus(status, verifiedReady = false, savedOnly = false) {
       // A status label alone (or an old server response) cannot unlock credentials.
-      if (status === 'DONE' && !verifiedReady) status = 'WAITING_RDP';
+      if (status === 'DONE' && !verifiedReady && !savedOnly) status = 'WAITING_RDP';
       const changed = currentStatus !== status;
       currentStatus = status;
       const badge = document.getElementById('statusBadge');
-      badge.textContent = LABELS[status] || status;
+      badge.textContent = (LABELS[status] || status) + (savedOnly ? ' · tersimpan' : '');
 
       if (STEPS.includes(status)) lastConfirmedStep = STEPS.indexOf(status);
-      const idx = status === 'WAITING_RDP' && lastConfirmedStep < STEPS.length - 1
-        ? lastConfirmedStep : STEPS.indexOf(status);
+      const idx = status === 'WAITING_RDP' ? Math.min(lastConfirmedStep, STEPS.length - 2) : STEPS.indexOf(status);
       let activeNode;
       document.querySelectorAll('.step-node').forEach((el, i) => {
         el.classList.remove('active', 'done');
@@ -654,8 +668,10 @@
       const ready = status === 'DONE' && verifiedReady;
       document.getElementById('rdpCard').classList.toggle('show', ready);
       for (const [id, field] of [['rdpIp', 'ip'], ['rdpPort', 'rdpPort'], ['rdpUser', 'rdpUser'], ['rdpPass', 'rdpPassword']]) {
-        document.getElementById(id).textContent = ready && sessionData ? sessionData[field] : '-';
+        document.getElementById(id).textContent = ready && sessionData
+          ? (sessionData[field] || (field === 'rdpPassword' ? 'Gunakan password yang dipilih saat instalasi.' : '-')) : '-';
       }
+      document.getElementById('copyRdpPass').hidden = !ready || !sessionData?.rdpPassword;
       if (ready) {
         document.getElementById('cursor').style.display = 'none';
         badge.style.color = '#34d399';
@@ -670,7 +686,8 @@
     }
 
     function updateElapsed() {
-      const sec = Math.floor((Date.now() - startTimestamp) / 1000);
+      document.getElementById('elapsedLabel').textContent = job?.readyAt ? 'Hingga RDP terdeteksi' : 'Sejak mulai';
+      const sec = Math.max(0, Math.floor(((job?.readyAt || Date.now()) - startTimestamp) / 1000));
       const m = Math.floor(sec / 60), s = sec % 60;
       document.getElementById('infoElapsed').textContent = `${m}m ${s}s`;
     }
@@ -713,11 +730,39 @@
       showToast('Skrip diunduh. Periksa isinya sebelum menjalankannya di Windows VPS.');
     }
 
-    // Load Session from sessionStorage (Vercel) or API (Express)
-    const sessionRaw = sessionStorage.getItem('rdp_session');
-    let sessionData = null;
-    if (sessionRaw) {
-      try { sessionData = JSON.parse(sessionRaw); } catch (e) {}
+    const queryId = new URLSearchParams(window.location.search).get('job');
+    let fallback = null;
+    try { fallback = JSON.parse(new URLSearchParams(window.location.hash.slice(1)).get('resume')); } catch {}
+    const opened = browserHistory.open(queryId, fallback);
+    let job = opened?.job;
+    const sessionData = opened?.session;
+    const resumedWithoutSsh = sessionData && !sessionData.sshPassword && !sessionData.sshKey;
+    const note = document.getElementById('syncNote');
+    function showCheck(message) {
+      const checked = job?.checkedAt ? 'Pengecekan terakhir ' + new Date(job.checkedAt).toLocaleString('id-ID') + '. ' : '';
+      note.textContent = checked + message;
+    }
+    function showResumeAuth() {
+      const show = resumedWithoutSsh && currentStatus !== 'DONE';
+      document.getElementById('resumeAuth').hidden = !show;
+      if (!show) return;
+      const key = sessionData.authMethod === 'key';
+      document.getElementById('resumePassword').hidden = key;
+      document.getElementById('resumeKey').hidden = !key;
+      const label = document.getElementById('resumeAuthLabel');
+      label.htmlFor = key ? 'resumeKey' : 'resumePassword';
+      label.textContent = key ? 'Private key SSH VPS (.pem)' : 'Password SSH VPS';
+    }
+    function resumeLogAccess() {
+      const key = sessionData.authMethod === 'key';
+      const input = document.getElementById(key ? 'resumeKey' : 'resumePassword');
+      if (!input.value) return;
+      sessionData[key ? 'sshKey' : 'sshPassword'] = input.value;
+      browserHistory.saveTab(job, sessionData);
+      input.value = '';
+      document.getElementById('resumeAuth').open = false;
+      showResumeAuth();
+      pollStatus();
     }
 
     if (sessionData) {
@@ -727,6 +772,14 @@
       document.getElementById('infoOs').textContent = sessionData.osName;
       startTimestamp = sessionData.startTime || Date.now();
       document.getElementById('infoStart').textContent = formatTime(new Date(startTimestamp));
+      if (!queryId) window.history.replaceState(null, '', '/console.html?job=' + encodeURIComponent(job.id));
+      if (sessionData.developerTools?.length) {
+        const toolsNote = document.createElement('div');
+        toolsNote.className = 'rdp-note';
+        toolsNote.textContent = 'Developer tools saat login RDP pertama: ' + developerTools.labels(sessionData.developerTools).join(', ') +
+          '. Buka “Status developer tools” di desktop Windows untuk melihat hasil tiap paket.';
+        document.getElementById('rdpCard').appendChild(toolsNote);
+      }
 
       if (sessionData.disableWindowsUpdate || sessionData.disableCrashReboot) {
         const note = document.createElement('div');
@@ -755,7 +808,14 @@
 
     // Polling Engine for Vercel
     let pollInterval = null;
-    let seenLogs = new Set();
+    const seenLogs = new Set();
+    const codeByText = new Map(Object.entries(installEvents).map(([code, event]) => [event[0], code]));
+    function renderRecord(record) {
+      if (seenLogs.has(record.code)) return;
+      seenLogs.add(record.code);
+      const [message, type] = installEvents[record.code];
+      appendTerminalLog(formatTime(new Date(record.at)), message, type);
+    }
     let polling = false;
     let completedOnce = false;
 
@@ -781,53 +841,65 @@
           })
         });
 
-        if (!res.ok) return;
+        if (!res.ok) throw new Error('poll');
         const data = await res.json();
-
-        if (data.status) {
-          updateStepStatus(data.status, data.rdpReady === true);
+        if (!Object.hasOwn(installStates, data.status)) throw new Error('status');
+        const checkedAt = Date.now();
+        const records = [];
+        for (const entry of Array.isArray(data.logs) ? data.logs : []) {
+          const code = codeByText.get(typeof entry === 'string' ? entry : entry?.text);
+          if (code && !seenLogs.has(code)) records.push({code, at: checkedAt});
         }
-
-        if (data.logs && Array.isArray(data.logs)) {
-          data.logs.forEach(l => {
-            const txt = typeof l === 'string' ? l : l.text;
-            if (!seenLogs.has(txt)) {
-              seenLogs.add(txt);
-              const type = typeof l === 'object' && l.type ? l.type : 'info';
-              appendTerminalLog(formatTime(), txt, type);
-            }
-          });
-        }
+        const status = data.status === 'WAITING_RDP' && job.status === 'ERROR' ? 'ERROR' : data.status;
+        updateStepStatus(status, data.rdpReady === true);
 
         if (data.status === 'DONE' && data.rdpReady === true) {
           if (!completedOnce) {
             completedOnce = true;
-            appendTerminalLog(formatTime(), 'RDP siap. Kredensial sekarang dapat digunakan.', 'success');
+            records.push({code: 'ready', at: checkedAt});
           }
           if (sessionData.enableSsh) {
             const sshNote = document.getElementById('sshAccessNote');
             sshNote.hidden = false;
             sshNote.textContent = data.sshReady
               ? `SSH siap: ssh -p ${sessionData.windowsSshPort || 22} ${sessionData.rdpUser}@${sessionData.ip} — password sama dengan RDP.`
-              : 'RDP siap. Konfigurasi SSH masih ditunggu; periksa firewall provider jika belum tersambung.';
+              : sessionData.rdpPassword ? 'RDP siap. Menunggu konfirmasi SSH Windows.'
+                : 'RDP siap. Verifikasi login SSH Windows memerlukan password RDP.';
           }
-          if (!sessionData.enableSsh || data.sshReady) {
+          if (!sessionData.enableSsh || data.sshReady || !sessionData.rdpPassword) {
             clearInterval(pollInterval);
             pollInterval = null;
           }
         }
+        job = browserHistory.progress(job, {status: currentStatus, lastStep: lastConfirmedStep, checkedAt,
+          readyAt: data.status === 'DONE' && data.rdpReady === true ? checkedAt : 0}, records);
+        job.logs.forEach(renderRecord);
+        showCheck(sessionData.sshPassword || sessionData.sshKey || currentStatus === 'DONE' ? '' : 'Web memantau RDP. Masukkan kembali login SSH untuk membaca log Linux.');
+        showResumeAuth();
+        updateElapsed();
       } catch (e) {
-        // network retry
+        showCheck('Pengecekan tertunda. Web akan mencoba lagi.');
       } finally {
         polling = false;
       }
     }
 
     // Initialize
-    setInterval(updateElapsed, 1000);
-    appendTerminalLog(formatTime(), 'Menghubungkan ke VPS target...', 'system');
-    pollStatus();
-    pollInterval = setInterval(pollStatus, 5000);
+    if (job) {
+      lastConfirmedStep = job.lastStep;
+      job.logs.forEach(renderRecord);
+      updateStepStatus(job.status, false, Boolean(job.checkedAt));
+      showResumeAuth();
+      showCheck('Sedang mengecek kondisi VPS.');
+      updateElapsed();
+      setInterval(updateElapsed, 1000);
+      pollInterval = setInterval(pollStatus, 5000);
+      pollStatus();
+    } else {
+      document.getElementById('headerSub').textContent = 'Riwayat instalasi tidak ditemukan di browser ini.';
+      document.getElementById('statusBadge').textContent = 'Tidak ada sesi';
+      note.textContent = 'Kembali ke halaman awal untuk memilih instalasi yang tersimpan.';
+    }
   </script>
 </body>
 </html>

@@ -28,6 +28,14 @@ case "$COMPONENT" in
         LOG_FILE=windows_access_install.log
         PS_ARGS=-Unattended
         ;;
+    developer-tools)
+        MARKER=RDP_DEVELOPER_TOOLS
+        PS_FILE=Windows/System32/rdp-developer-tools.ps1
+        PS_BATCH_PATH='%SystemRoot%\System32\rdp-developer-tools.ps1'
+        BAT_FILE=windows-developer-tools.bat
+        LOG_FILE=developer_tools_startup.log
+        PS_ARGS=-Register
+        ;;
     agent-stack)
         MARKER=RDP_AGENT_STACK
         # The initial payload includes uploads. Stage it inside Windows' protected config directory.
@@ -72,7 +80,7 @@ while IFS= read -r line || [ -n "$line" ]; do
         cat <<'EOF_STARTUP_INJECTION' >> "$TMP_FILE"
 EOF_PATCH_START
     printf '    # %s_PAYLOAD: bundled locally.\n' "$MARKER"
-    if [ "$COMPONENT" = agent-stack ]; then
+    if [ "$COMPONENT" = agent-stack ] || [ "$COMPONENT" = developer-tools ]; then
         printf '    rdp_agent_path="$os_dir/%s"\n' "$PS_FILE"
         printf '%s\n' '    if command -v get_path_in_correct_case >/dev/null; then rdp_agent_path=$(get_path_in_correct_case "$rdp_agent_path") || exit 1; fi'
         if [ -n "$PROFILE_ZIP" ]; then
