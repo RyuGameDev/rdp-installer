@@ -71,7 +71,7 @@ Form web cukup diisi dengan IP, port, dan autentikasi SSH. Edisi Windows, akun R
 
 ## Developer tools dan riwayat instalasi
 
-Di **Pengaturan Windows (opsional) → Developer tools**, centang aplikasi dan bahasa yang dibutuhkan. Semua pilihan awal kosong. Windows menjadwalkan pemasangan untuk akun RDP pada login pertama. Hasil dan pesan kegagalan tiap paket ada di shortcut **Status developer tools** di desktop. Paket yang gagal dicoba lagi saat login berikutnya.
+Pengaturan Windows langsung terlihat di form. Buka **Developer tools** untuk memilih Hermes, aplikasi, dan bahasa secara terpisah, satu pilihan per baris. Pilihan awal kosong. Mencentang Hermes menampilkan pengaturan Dashboard, WebUI, akses jaringan, dan pemulihan backup. Paket pengembangan lainnya dijadwalkan saat login RDP pertama. Buka **Status developer tools** di desktop untuk melihat hasil pemasangannya. Paket yang gagal dicoba lagi saat login berikutnya.
 
 Pilihannya mencakup VS Code, Google Antigravity IDE, ChatGPT Desktop, Node.js LTS dan npm melalui nvm-windows, CPython 3.13 melalui uv, Rust stable dan Cargo, Go, PHP CLI, serta Git. Rust menyertakan MSVC Build Tools dan Windows SDK. ChatGPT memakai Microsoft Store melalui WinGet pada Windows 10/11. Hasil pada image Tiny bergantung pada komponen Store yang tersedia. [Distribusi ChatGPT untuk Windows](https://help.openai.com/en/articles/9982051-using-the-chatgpt-windows-app)
 
@@ -129,6 +129,8 @@ Installer mencoba komponen OpenSSH bawaan Windows terlebih dahulu. ISO yang meng
 Log/konfigurasi tugas berada di `%ProgramData%\RdpInstaller\Access`, dengan ACL SYSTEM dan Administrators. Console menampilkan perintah SSH hanya setelah koneksi SSH dengan akun RDP dan eksekusi perintah Windows berhasil. Bila SSH masih gagal, kredensial RDP yang sudah siap tetap dapat digunakan untuk diagnosis.
 
 ## Notifikasi admin Telegram
+
+Untuk instalasi milikmu, tombol **Hubungkan browser installer saya** di pesan **RDP siap** untuk VPS pribadi membuka undangan yang berlaku 24 jam. Buka dari browser yang biasa kamu pakai, cocokkan empat digit terakhir tujuan, lalu klik **Hubungkan browser ini**. Selama 30 hari, instalasi dari browser itu dapat mengirim IP, port, username dan password RDP ke chat pribadi yang sama setelah RDP terverifikasi. Opsi ini bisa dimatikan per instalasi atau lewat **Putuskan browser**. Pasangan disimpan sebagai cookie HTTPS khusus browser tersebut. Password SSH dan isi PEM tidak ikut terkirim. Profil VPS admin yang sudah didaftarkan tetap bekerja.
 
 Notifikasi status instalasi memakai satu bot dan chat admin di environment backend. Salin `.env.example` menjadi `.env` untuk server lokal (Node 20.12+), lalu isi:
 

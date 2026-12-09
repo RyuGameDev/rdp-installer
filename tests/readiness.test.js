@@ -177,6 +177,55 @@ test('poll API forwards safe summaries, never infers ready from elapsed time, an
   assert.equal(res.data.status,'DONE'); assert.equal(res.data.rdpReady,true); assert.equal(res.data.sshReady,true);
 });
 
+test('only a confirmed private browser can send the chosen RDP login to its paired Telegram chat', async () => {
+  const env={TELEGRAM_BOT_TOKEN:'123456:abcdefghijklmnopqrstuvwxyz_123',TELEGRAM_CHAT_ID:'12345678',PUBLIC_BASE_URL:'https://example.test'};
+  const settings=notificationSettings(env);
+  const pairing=require('../lib/private-telegram');
+  const api=load('api/telegram-private.js',{'../lib/notifications':{notificationSettings:()=>settings}});
+  const invite=new URL(pairing.invitation(settings).inline_keyboard[0][0].url).hash.split('=')[1];
+  assert.equal(pairing.valid(settings,'browser',invite),false);
+  assert.equal(pairing.valid({...settings,chatId:'87654321'},'invite',invite),false);
+  assert.equal(pairing.valid({...settings,chatId:'-123'},'invite',invite),false);
+  assert.equal(pairing.valid(settings,'invite',invite+'A'),false);
+  const headers={host:'example.test',origin:'https://example.test'};
+  let res=response();
+  api({method:'POST',headers:{...headers,origin:'https://other.test'},body:{action:'pair',invite}},res);
+  assert.equal(res.code,403);
+  res=response();api({method:'POST',headers,body:{action:'preview',invite}},res);
+  assert.equal(res.data.destination,'5678');assert.equal(res.headers['Set-Cookie'],undefined);
+  res=response();api({method:'POST',headers,body:{action:'pair',invite}},res);
+  assert.equal(res.data.paired,true);
+  const cookie=res.headers['Set-Cookie'];assert.match(cookie,/HttpOnly; SameSite=Strict/);
+  const req={headers:{...headers,cookie:cookie.split(';')[0]}};
+  res=response();api({...req,method:'GET'},res);assert.equal(res.data.paired,true);
+  const options={...normalizeInstall(body),sendPrivateRdp:true};
+  assert.throws(()=>createNotification(options,env,{headers}),/Sambungkan/);
+  assert.throws(()=>createNotification(options,env,{headers:{...req.headers,origin:'https://other.test'}}),/Sambungkan/);
+  let sent;
+  const notifications=load('lib/notifications.js',{},{AbortSignal,fetch:async(_,options)=>{
+    sent=JSON.parse(options.body);return {ok:true,json:async()=>({ok:true})};
+  }});
+  const ticket=createNotification(options,env,req).notifyTicket;
+  assert.doesNotMatch(ticket,/testing!123|RyuTest|local-test/);
+  await notifications.sendReadyNotification(readNotificationTicket(ticket,settings),settings,true);
+  assert.match(sent.text,/Host: 192\.0\.2\.10:3389/);
+  assert.match(sent.text,/Username: RyuTest/);
+  assert.match(sent.text,/Password: testing!123/);
+  assert.doesNotMatch(sent.text,/local-test/);
+  assert.equal(sent.chat_id,settings.chatId);assert.equal(sent.protect_content,true);
+  assert.ok(sent.reply_markup.inline_keyboard.length);
+  const changed={...settings,chatId:'87654321'};
+  await notifications.sendReadyNotification(readNotificationTicket(ticket,changed),changed,false);
+  assert.doesNotMatch(sent.text,/Username:|Password:/);
+  assert.equal(sent.reply_markup,undefined);
+  const profile={ip:body.ip,port:3389,user:body.rdpUser,password:body.rdpPassword,chatId:settings.chatId};
+  const configured={...env,TELEGRAM_ADMIN_RDPS:JSON.stringify([profile])};
+  const off=readNotificationTicket(createNotification({...options,sendPrivateRdp:false},configured,req).notifyTicket,notificationSettings(configured));
+  assert.equal(off.profileTag,undefined);assert.equal(off.privateDelivery,undefined);
+  res=response();api({method:'POST',headers,body:{action:'unpair'}},res);
+  assert.match(res.headers['Set-Cookie'],/Max-Age=0/);
+});
+
 test('actual socket probe rejects an open non-RDP port, invalid negotiation, and absent TLS', async t => {
   for (const reply of [null,Buffer.from('HTTP/1.1 200 OK\r\n\r\n'),Buffer.from('030000130ed000001234000300080001000000','hex'),Buffer.from('030000130ed000001234000200080002000000','hex')]) {
     const sockets=new Set();

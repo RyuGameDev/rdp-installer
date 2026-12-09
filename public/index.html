@@ -142,16 +142,21 @@
       margin-bottom: 16px;
     }
 
-    .install-options > summary {
-      cursor: pointer;
-      padding: 14px 0;
-      font-weight: 600;
-    }
+    .windows-options-heading { font-size: 16px; margin: 24px 0 12px; }
+    .developer-details > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; list-style: none; }
+    .developer-details > summary::-webkit-details-marker { display: none; }
+    .developer-details > summary::after { content: ''; width: 8px; height: 8px; flex-shrink: 0; border: solid var(--text-muted); border-width: 0 2px 2px 0; transform: rotate(45deg); margin-right: 4px; }
+    .developer-details[open] > summary::after { transform: rotate(225deg); }
+    .developer-details[open] > summary { margin-bottom: 12px; }
+    .developer-details > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; }
+    .developer-details .card-title { margin: 0 auto 0 0; }
+    .developer-details .agent-options .bot-toggle { display: flex; margin: 6px 0; }
+    .developer-details .bot-toggle input { accent-color: var(--primary); }
     .tool-group { border: 0; margin: 16px 0 0; padding: 0; }
+    #privateDeliveryPanel [hidden] { display: none; }
     .tool-group legend { font-weight: 600; font-size: 13px; }
-    .tool-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; margin-top: 8px; }
-    .tool-choice { display: flex; align-items: baseline; gap: 9px; border: 1px solid var(--card-border); border-radius: 8px; padding: 10px; cursor: pointer; font-size: 13px; }
-    .tool-choice small, .saved-job small { display: block; color: var(--text-muted); line-height: 1.5; margin-top: 3px; }
+    .tool-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+    .saved-job small { display: block; color: var(--text-muted); line-height: 1.5; margin-top: 3px; }
     .saved-job { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
     .saved-job + .saved-job { border-top: 1px solid var(--card-border); }
     .saved-job a { flex: 1; color: var(--text); }
@@ -753,6 +758,13 @@
       <h2 class="card-title" id="historyTitle">Lanjutkan instalasi</h2>
       <div id="jobHistoryList"></div>
     </section>
+    <section class="card" id="privateDeliveryPanel" hidden>
+      <h2 class="card-title">Telegram pribadi saya</h2>
+      <p class="gpu-desc" id="privateDeliveryText" aria-live="polite"></p>
+      <button type="button" class="auth-tab" id="activatePrivateDelivery" hidden>Hubungkan browser ini</button>
+      <label id="privateDeliveryChoice" hidden><input type="checkbox" id="sendPrivateRdp"> Kirim IP, port, username dan password RDP saat instalasi ini siap</label>
+      <button type="button" class="auth-tab" id="forgetPrivateDelivery" hidden>Putuskan browser</button>
+    </section>
     <form id="installForm">
 
       <!-- Section 1: VPS SSH Target -->
@@ -817,8 +829,7 @@
         </div>
       </section>
 
-      <details class="install-options">
-        <summary>Pengaturan Windows (opsional)</summary>
+      <h2 class="windows-options-heading">Pengaturan Windows (opsional)</h2>
 
       <!-- Section 2: Windows Edition -->
       <section class="card">
@@ -999,11 +1010,14 @@
         </div>
       </section>
 
-      <section class="card" aria-labelledby="agentStackTitle">
-        <div class="card-title" id="agentStackTitle">Hermes</div>
+      <details class="card developer-details" id="developerToolsPanel">
+        <summary><span class="card-title">Developer tools</span><span class="gpu-desc" id="selectedDeveloperCount"></span></summary>
+        <fieldset class="tool-group">
+          <legend>Aplikasi</legend>
+          <div class="tool-list" id="developerApps">
         <label class="gpu-toggle-card">
           <input type="checkbox" id="enableAgentStack" aria-controls="agentOptions">
-          <span class="gpu-checkbox" aria-hidden="true"><span class="check-icon">✓</span></span>
+          <span class="gpu-checkbox" aria-hidden="true"><svg class="check-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
           <span class="gpu-toggle-info">
             <span class="gpu-title">Pasang Hermes Dashboard dan Hermes WebUI</span>
             <span class="gpu-desc">Kedua aplikasi menyala otomatis bersama Windows. Login tersedia lewat Akses Hermes di desktop RDP.</span>
@@ -1065,13 +1079,16 @@
           </div>
           <p class="gpu-desc">Tambah akun ChatGPT/Codex dan Google Antigravity lewat shortcut di desktop RDP. Tiap akun Google punya label sendiri. Hentikan Hermes lama sebelum memindahkan login OAuth.</p>
         </fieldset>
-      </section>
-
-      <section class="card" aria-labelledby="developerToolsTitle">
-        <h2 class="card-title" id="developerToolsTitle">Developer tools</h2>
-        <p class="gpu-desc">Pilih yang ingin dipasang saat login RDP pertama. Paket memakai Chocolatey di VPS, kecuali ChatGPT yang memakai Microsoft Store.</p>
+          </div>
+        </fieldset>
         <div id="developerOptions"></div>
-      </section>
+        <template id="developerChoice">
+          <label class="gpu-toggle-card">
+            <input type="checkbox" name="developerTools">
+            <span class="gpu-checkbox" aria-hidden="true"><svg class="check-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+            <span class="gpu-toggle-info"><span class="gpu-title"></span></span>
+          </label>
+        </template>
       </details>
 
       <!-- Warning Notice -->
@@ -1230,6 +1247,7 @@
         const picked = new FormData(document.getElementById('installForm')).getAll('developerTools');
         document.getElementById('sumDeveloperTools').textContent = developerTools.labels(picked).join(', ') || 'Tidak dipilih';
       } catch (error) {
+        document.getElementById('developerToolsPanel').open = true;
         showToast(error.message);
         return;
       }
@@ -1274,6 +1292,7 @@
         os: formData.get('os'),
         customIso: (formData.get('customIso') || '').trim(),
         developerTools: formData.getAll('developerTools'),
+        sendPrivateRdp: document.getElementById('sendPrivateRdp')?.checked === true,
         rdpUser: formData.get('rdpUser').trim() || 'Ryudev',
         rdpPassword: formData.get('rdpPassword') || 'ryudev',
         rdpPort: Number(formData.get('rdpPort')) || 3389,
@@ -1329,5 +1348,6 @@
     }
   </script>
   <script src="/installer-form.js"></script>
+  <script src="/telegram-private.js"></script>
 </body>
 </html>

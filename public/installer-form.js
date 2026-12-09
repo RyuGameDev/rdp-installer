@@ -2,33 +2,29 @@
   const form = document.getElementById('installForm');
   const field = id => document.getElementById(id);
   const toolBoxes = new Map();
-  const groups = new Map();
+  const groups = new Map([['Aplikasi', field('developerApps')]]);
   for (const tool of developerTools.catalog) {
     if (!groups.has(tool.group)) {
       const group = document.createElement('fieldset');
       group.className = 'tool-group';
       const legend = document.createElement('legend');
       legend.textContent = tool.group;
-      const grid = document.createElement('div');
-      grid.className = 'tool-grid';
-      group.append(legend, grid);
+      const list = document.createElement('div');
+      list.className = 'tool-list';
+      group.append(legend, list);
       field('developerOptions').append(group);
-      groups.set(tool.group, grid);
+      groups.set(tool.group, list);
     }
-    const label = document.createElement('label');
-    label.className = 'tool-choice';
-    const input = document.createElement('input');
-    input.type = 'checkbox';
-    input.name = 'developerTools';
+    const label = field('developerChoice').content.firstElementChild.cloneNode(true);
+    const input = label.querySelector('input');
     input.value = tool.id;
-    const name = document.createElement('span');
-    name.textContent = tool.label;
+    label.querySelector('.gpu-title').textContent = tool.label;
     if (tool.note) {
-      const note = document.createElement('small');
+      const note = document.createElement('span');
+      note.className = 'gpu-desc';
       note.textContent = tool.note;
-      name.append(note);
+      label.querySelector('.gpu-toggle-info').append(note);
     }
-    label.append(input, name);
     groups.get(tool.group).append(label);
     toolBoxes.set(tool.id, input);
   }
@@ -64,6 +60,12 @@
     for (const name of preferenceFields.radios) values[name] = form.querySelector('input[name="' + name + '"]:checked')?.value;
     browserHistory.setPreferences(values);
   }
+  function showSelectedCount() {
+    const total = form.querySelectorAll('#developerToolsPanel .gpu-toggle-card input:checked').length;
+    field('selectedDeveloperCount').textContent = total ? total + ' dipilih' : '';
+  }
+  showSelectedCount();
+  field('developerToolsPanel').addEventListener('change', showSelectedCount);
   form.addEventListener('input', savePreferences);
   form.addEventListener('change', savePreferences);
   for (const id of ['tabPass','tabKey']) field(id).addEventListener('click', savePreferences);

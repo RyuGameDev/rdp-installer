@@ -54,7 +54,10 @@ function Get-DevChocolatey {
         Invoke-WebRequest -UseBasicParsing -Uri "https://community.chocolatey.org/api/v2/package/chocolatey/$version" -OutFile $zip -TimeoutSec 300
         if ((Get-FileHash -LiteralPath $zip -Algorithm SHA512).Hash -ne $expected) { throw 'Checksum bootstrap Chocolatey tidak cocok.' }
         Expand-Archive -LiteralPath $zip -DestinationPath $work -Force
-        & (Join-Path $work 'tools\chocolateyInstall.ps1') | Out-Host
+        # Chocolatey loads a DLL from this temporary directory. The child must exit
+        # before Windows can remove the directory or install the first selected tool.
+        $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        Invoke-DevCommand $powershell @('-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',(Join-Path $work 'tools\chocolateyInstall.ps1'))
         Update-DevPath
         if (-not (Test-Path -LiteralPath $choco)) { throw 'Chocolatey belum tersedia.' }
         $packageDir = Join-Path $env:ProgramData 'chocolatey\lib\chocolatey'

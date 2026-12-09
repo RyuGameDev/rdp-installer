@@ -24,6 +24,8 @@ app.get('/api/windows-policy-script', require('./api/windows-policy-script'));
 app.post('/api/poll', pollHandler);
 app.post('/api/hermes-upload', require('./api/hermes-upload'));
 app.post('/api/notify-ready', require('./api/notify-ready'));
+app.get('/api/telegram-private', require('./api/telegram-private'));
+app.post('/api/telegram-private', require('./api/telegram-private'));
 
 function jobState(job) {
   return {

@@ -220,12 +220,16 @@ test('form defaults enable update policy and SSH, and submits actual choices', a
   }
 });
 
-test('web deploy only needs VPS connection and password or PEM with Windows options collapsed', async () => {
+test('Windows settings are visible, only developer tools fold, and deployment only requires SSH', async () => {
   const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8').replace(/\r\n/g, '\n');
   const form = html.match(/<form id="installForm">([\s\S]*?)<\/form>/)[1];
-  const [connection, rest] = form.split('<details class="install-options">');
+  const [connection, rest] = form.split('<h2 class="windows-options-heading">Pengaturan Windows (opsional)</h2>');
   for (const id of ['ip', 'sshPort', 'sshUser', 'sshPassword', 'sshKey']) assert.ok(connection.includes('id="' + id + '"'));
-  const [options, submitButton] = rest.split('</details>');
+  const [options, dev] = rest.split('<details class="card developer-details" id="developerToolsPanel">');
+  const [tools, submitButton] = dev.split('</details>');
+  assert.doesNotMatch(options, /<details\b/);
+  for (const id of ['enableAgentStack','agentOptions','developerChoice']) assert.ok(tools.includes('id="' + id + '"'));
+  assert.match(tools, /type="checkbox" name="developerTools"/);
   for (const id of ['rdpUser', 'rdpPort', 'rdpPassword', 'windowsSshPort']) {
     assert.doesNotMatch(options.match(new RegExp('<input[^>]*id="' + id + '"[^>]*>'))[0], /\brequired\b/);
   }
