@@ -139,6 +139,7 @@ test('the same ready message includes the private admin profile only for its exa
   assert.match(sent.text, /Host: 192\.0\.2\.10:3389\nUsername: RyuTest\nPassword: ryudev/);
   assert.equal(sent.chat_id, profile.chatId);
   assert.equal(sent.protect_content, true);
+  assert.equal(sent.reply_markup, undefined);
   for (const change of [{ip:'192.0.2.12'}, {rdpPort:3390}, {rdpUser:'Another'}, {rdpPassword:'different'}]) {
     const other = notifications.readNotificationTicket(ticket({...install, ...change}), settings);
     assert.equal(other.profileTag, undefined);
@@ -177,53 +178,38 @@ test('poll API forwards safe summaries, never infers ready from elapsed time, an
   assert.equal(res.data.status,'DONE'); assert.equal(res.data.rdpReady,true); assert.equal(res.data.sshReady,true);
 });
 
-test('only a confirmed private browser can send the chosen RDP login to its paired Telegram chat', async () => {
-  const env={TELEGRAM_BOT_TOKEN:'123456:abcdefghijklmnopqrstuvwxyz_123',TELEGRAM_CHAT_ID:'12345678',PUBLIC_BASE_URL:'https://example.test'};
-  const settings=notificationSettings(env);
-  const pairing=require('../lib/private-telegram');
-  const api=load('api/telegram-private.js',{'../lib/notifications':{notificationSettings:()=>settings}});
-  const invite=new URL(pairing.invitation(settings).inline_keyboard[0][0].url).hash.split('=')[1];
-  assert.equal(pairing.valid(settings,'browser',invite),false);
-  assert.equal(pairing.valid({...settings,chatId:'87654321'},'invite',invite),false);
-  assert.equal(pairing.valid({...settings,chatId:'-123'},'invite',invite),false);
-  assert.equal(pairing.valid(settings,'invite',invite+'A'),false);
-  const headers={host:'example.test',origin:'https://example.test'};
-  let res=response();
-  api({method:'POST',headers:{...headers,origin:'https://other.test'},body:{action:'pair',invite}},res);
-  assert.equal(res.code,403);
-  res=response();api({method:'POST',headers,body:{action:'preview',invite}},res);
-  assert.equal(res.data.destination,'5678');assert.equal(res.headers['Set-Cookie'],undefined);
-  res=response();api({method:'POST',headers,body:{action:'pair',invite}},res);
-  assert.equal(res.data.paired,true);
-  const cookie=res.headers['Set-Cookie'];assert.match(cookie,/HttpOnly; SameSite=Strict/);
-  const req={headers:{...headers,cookie:cookie.split(';')[0]}};
-  res=response();api({...req,method:'GET'},res);assert.equal(res.data.paired,true);
-  const options={...normalizeInstall(body),sendPrivateRdp:true};
-  assert.throws(()=>createNotification(options,env,{headers}),/Sambungkan/);
-  assert.throws(()=>createNotification(options,env,{headers:{...req.headers,origin:'https://other.test'}}),/Sambungkan/);
+test('browser input cannot change the ready notification or its recipient', async () => {
+  const env = {TELEGRAM_BOT_TOKEN:'123456:abcdefghijklmnopqrstuvwxyz_123', TELEGRAM_CHAT_ID:'12345678', PUBLIC_BASE_URL:'https://example.test'};
+  const settings = notificationSettings(env);
+  const install = {...normalizeInstall(body), sendPrivateRdp:true, privateDelivery:{version:1, chatId:settings.chatId, user:body.rdpUser, password:body.rdpPassword}};
+  const job = readNotificationTicket(createNotification(install, env).notifyTicket, settings);
+  assert.equal(job.privateDelivery, undefined);
   let sent;
-  const notifications=load('lib/notifications.js',{},{AbortSignal,fetch:async(_,options)=>{
-    sent=JSON.parse(options.body);return {ok:true,json:async()=>({ok:true})};
+  const notifications = load('lib/notifications.js', {}, {AbortSignal, fetch:async (_, options) => {
+    sent = JSON.parse(options.body);
+    return {ok:true, json:async () => ({ok:true})};
   }});
-  const ticket=createNotification(options,env,req).notifyTicket;
-  assert.doesNotMatch(ticket,/testing!123|RyuTest|local-test/);
-  await notifications.sendReadyNotification(readNotificationTicket(ticket,settings),settings,true);
-  assert.match(sent.text,/Host: 192\.0\.2\.10:3389/);
-  assert.match(sent.text,/Username: RyuTest/);
-  assert.match(sent.text,/Password: testing!123/);
-  assert.doesNotMatch(sent.text,/local-test/);
-  assert.equal(sent.chat_id,settings.chatId);assert.equal(sent.protect_content,true);
-  assert.ok(sent.reply_markup.inline_keyboard.length);
-  const changed={...settings,chatId:'87654321'};
-  await notifications.sendReadyNotification(readNotificationTicket(ticket,changed),changed,false);
-  assert.doesNotMatch(sent.text,/Username:|Password:/);
-  assert.equal(sent.reply_markup,undefined);
-  const profile={ip:body.ip,port:3389,user:body.rdpUser,password:body.rdpPassword,chatId:settings.chatId};
-  const configured={...env,TELEGRAM_ADMIN_RDPS:JSON.stringify([profile])};
-  const off=readNotificationTicket(createNotification({...options,sendPrivateRdp:false},configured,req).notifyTicket,notificationSettings(configured));
-  assert.equal(off.profileTag,undefined);assert.equal(off.privateDelivery,undefined);
-  res=response();api({method:'POST',headers,body:{action:'unpair'}},res);
-  assert.match(res.headers['Set-Cookie'],/Max-Age=0/);
+  await notifications.sendReadyNotification(job, settings, true);
+  assert.equal(sent.chat_id, settings.chatId);
+  assert.match(sent.text, /RDP siap/);
+  assert.doesNotMatch(sent.text, /Username:|Password:|Hubungkan|testing!123/);
+  assert.equal(sent.reply_markup, undefined);
+});
+
+test('an outstanding private ticket keeps its authorized recipient after the UI change', async () => {
+  const crypto = require('node:crypto');
+  const settings = notificationSettings({TELEGRAM_BOT_TOKEN:'123456:abcdefghijklmnopqrstuvwxyz_123', TELEGRAM_CHAT_ID:'12345678', PUBLIC_BASE_URL:'https://example.test'});
+  const iv = crypto.randomBytes(12);
+  const key = crypto.createHash('sha256').update('rdp-ready-notification:v1:' + settings.botToken).digest();
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const legacy = {id:'old-session', ip:body.ip, rdpPort:3389, expires:Date.now() + 60000,
+    privateDelivery:{version:1, chatId:settings.chatId, user:body.rdpUser, password:body.rdpPassword}};
+  const encrypted = Buffer.concat([cipher.update(JSON.stringify(legacy)), cipher.final()]);
+  const ticket = Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString('base64url');
+  assert.deepEqual(readNotificationTicket(ticket, settings).privateDelivery, legacy.privateDelivery);
+  for (const chatId of ['111111', '-12345678']) {
+    assert.equal(readNotificationTicket(ticket, {...settings, chatId}).privateDelivery, undefined);
+  }
 });
 
 test('actual socket probe rejects an open non-RDP port, invalid negotiation, and absent TLS', async t => {
@@ -271,7 +257,7 @@ function browserHarness(options = {}) {
     return {textContent:'-',style:{},hidden:false,children:[],attributes:{},
       classList:{add(...items){items.forEach(x=>classes.add(x));},remove(...items){items.forEach(x=>classes.delete(x));},contains:x=>classes.has(x),toggle(x,on){if(on)classes.add(x);else classes.delete(x);}},
       appendChild(child){this.children.push(child);},setAttribute(k,v){this.attributes[k]=v;},removeAttribute(k){delete this.attributes[k];},
-      getBoundingClientRect(){return {left:0,width:120};}
+      getBoundingClientRect(){return {left:0,width:120};},scrollIntoView(options){this.lastScroll=options;}
     };
   }
   const nodes=Array.from({length:5},(_,i)=>Object.assign(element(),{getBoundingClientRect(){return {left:i*150,width:120};}}));
@@ -317,7 +303,7 @@ test('console keeps credentials empty until verified readiness and scrolls only 
   const form=fs.readFileSync(path.join(root,'public/index.html'),'utf8');
   assert.match(form,/tunnelCredentials/);
   assert.doesNotMatch(form,/hermesTelegramToken|9router/i);
-  assert.doesNotMatch(form,/TELEGRAM_BOT_TOKEN|TELEGRAM_CHAT_ID|notifyTicket/);
+  assert.doesNotMatch(form,/TELEGRAM_BOT_TOKEN|TELEGRAM_CHAT_ID|notifyTicket|telegram-private|privateDeliveryPanel|Hubungkan browser/i);
 });
 
 test('a reopened console restores last activity, polls without saved secrets, and rechecks readiness', async () => {
@@ -336,6 +322,7 @@ test('a reopened console restores last activity, polls without saved secrets, an
   }});
   assert.equal(restored.elements.get('statusBadge').textContent,'2. Masuk RAM Engine · tersimpan');
   assert.deepEqual(restored.elements.get('logList').children.map(el=>el.innerHTML),progressText);
+  assert.equal(restored.elements.get('log').lastScroll.block, 'start');
   assert.equal(restored.elements.get('rdpPass').textContent,'-');
   assert.equal(request.ip,body.ip);
   assert.equal(Object.hasOwn(request,'sshKey') || Object.hasOwn(request,'rdpPassword'),false);

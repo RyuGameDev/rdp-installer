@@ -153,7 +153,6 @@
     .developer-details .agent-options .bot-toggle { display: flex; margin: 6px 0; }
     .developer-details .bot-toggle input { accent-color: var(--primary); }
     .tool-group { border: 0; margin: 16px 0 0; padding: 0; }
-    #privateDeliveryPanel [hidden] { display: none; }
     .tool-group legend { font-weight: 600; font-size: 13px; }
     .tool-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
     .saved-job small { display: block; color: var(--text-muted); line-height: 1.5; margin-top: 3px; }
@@ -758,13 +757,6 @@
       <h2 class="card-title" id="historyTitle">Lanjutkan instalasi</h2>
       <div id="jobHistoryList"></div>
     </section>
-    <section class="card" id="privateDeliveryPanel" hidden>
-      <h2 class="card-title">Telegram pribadi saya</h2>
-      <p class="gpu-desc" id="privateDeliveryText" aria-live="polite"></p>
-      <button type="button" class="auth-tab" id="activatePrivateDelivery" hidden>Hubungkan browser ini</button>
-      <label id="privateDeliveryChoice" hidden><input type="checkbox" id="sendPrivateRdp"> Kirim IP, port, username dan password RDP saat instalasi ini siap</label>
-      <button type="button" class="auth-tab" id="forgetPrivateDelivery" hidden>Putuskan browser</button>
-    </section>
     <form id="installForm">
 
       <!-- Section 1: VPS SSH Target -->
@@ -1292,7 +1284,6 @@
         os: formData.get('os'),
         customIso: (formData.get('customIso') || '').trim(),
         developerTools: formData.getAll('developerTools'),
-        sendPrivateRdp: document.getElementById('sendPrivateRdp')?.checked === true,
         rdpUser: formData.get('rdpUser').trim() || 'Ryudev',
         rdpPassword: formData.get('rdpPassword') || 'ryudev',
         rdpPort: Number(formData.get('rdpPort')) || 3389,
@@ -1332,7 +1323,9 @@
         if (data.success) {
           session.startTime = data.data?.startedAt || session.startTime;
           session.authMethod = currentAuthMethod;
-          window.location.href = browserHistory.start(session).url;
+          const {url} = browserHistory.start(session);
+          window.history?.replaceState(null, '', '/?setup=1');
+          window.location.href = url;
         } else {
           alert('Gagal: ' + (data.message || 'Koneksi ditolak'));
           btn.disabled = false;
@@ -1348,6 +1341,5 @@
     }
   </script>
   <script src="/installer-form.js"></script>
-  <script src="/telegram-private.js"></script>
 </body>
 </html>

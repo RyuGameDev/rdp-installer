@@ -11,6 +11,7 @@ const preferenceFields = {
 function createInstallHistory(local, tab, newId, catalog, events) {
   const prefix = 'rdp-installer.v1.';
   const jobPrefix = prefix + 'job.';
+  const currentKey = prefix + 'current';
   const validId = id => typeof id === 'string' && /^[a-zA-Z0-9-]{8,64}$/.test(id);
   const cleanText = (value, length) => typeof value === 'string' ? value.slice(0, length) : '';
   const timestamp = value => Number.isFinite(value) && value > 0 && value <= 8640000000000000 ? value : 0;
@@ -69,7 +70,16 @@ function createInstallHistory(local, tab, newId, catalog, events) {
     if (!validId(id)) return;
     remove(local, jobPrefix + id);
     remove(tab, jobPrefix + id);
-    if (read(tab, prefix + 'current') === id) remove(tab, prefix + 'current');
+    for (const store of [local, tab]) if (read(store, currentKey) === id) remove(store, currentKey);
+  }
+  function consoleUrl(id, showLog = false) {
+    return '/console?job=' + encodeURIComponent(id) + (showLog ? '#log' : '');
+  }
+  function rememberConsole(id) {
+    if (!validId(id)) return;
+    const saved = read(local, jobPrefix + id);
+    if (saved?.id === id) write(local, currentKey, id);
+    if (saved?.id === id || read(tab, jobPrefix + id)?.id === id) write(tab, currentKey, id);
   }
   function saveTab(job, secrets) {
     return write(tab, jobPrefix + job.id, {...job, sshPassword: cleanText(secrets.sshPassword, 65536),
@@ -81,23 +91,14 @@ function createInstallHistory(local, tab, newId, catalog, events) {
     const job = cleanJob({...summary(input), id, startTime, logs: [{code: 'connect', at: startTime}]});
     const durable = write(local, jobPrefix + id, job);
     const transient = saveTab(job, input);
-    if (transient) write(tab, prefix + 'current', id);
+    if (durable) write(local, currentKey, id);
+    if (transient) write(tab, currentKey, id);
     if (durable) list().slice(8).forEach(old => forget(old.id));
-    const url = '/console.html?job=' + encodeURIComponent(id);
+    const url = consoleUrl(id);
     // Both stores can be blocked. A fragment carries only public metadata and stays in the browser.
     return {job, url: durable || transient ? url : url + '#resume=' + encodeURIComponent(JSON.stringify(job))};
   }
-  function open(id, fallback = null) {
-    if (id != null && !validId(id)) return null;
-    if (!id) {
-      const legacy = read(tab, 'rdp_session');
-      if (legacy?.ip && !legacy.id) {
-        const created = start(legacy);
-        remove(tab, 'rdp_session');
-        return {job: created.job, session: {...legacy, ...created.job}};
-      }
-      id = read(tab, prefix + 'current') || list()[0]?.id;
-    }
+  function getSession(id, fallback) {
     if (!validId(id)) return null;
     const privateSession = read(tab, jobPrefix + id);
     const saved = cleanJob(read(local, jobPrefix + id)) || cleanJob(privateSession) || cleanJob(fallback);
@@ -107,6 +108,16 @@ function createInstallHistory(local, tab, newId, catalog, events) {
       for (const field of ['sshPassword','sshKey','rdpPassword']) session[field] = privateSession[field];
     }
     return {job: saved, session};
+  }
+  function open(id, fallback = null) {
+    if (id != null) return getSession(id, fallback);
+    const legacy = read(tab, 'rdp_session');
+    if (legacy?.ip && !legacy.id) {
+      const created = start(legacy);
+      if (getSession(created.job.id)) remove(tab, 'rdp_session');
+      return {job: created.job, session: {...legacy, ...created.job}};
+    }
+    return getSession(read(local, currentKey)) || getSession(read(tab, currentKey)) || getSession(list()[0]?.id);
   }
   function progress(job, state, records) {
     const stored = cleanJob(read(local, jobPrefix + job.id));
@@ -118,7 +129,7 @@ function createInstallHistory(local, tab, newId, catalog, events) {
     if (privateSession) saveTab(next, privateSession);
     return next;
   }
-  return {start, open, list, forget, progress, saveTab,
+  return {start, open, list, forget, progress, saveTab, consoleUrl, rememberConsole,
     getPreferences() { const input = read(local, prefix + 'preferences'); return input && preferences(input); },
     setPreferences(input) { return write(local, prefix + 'preferences', preferences(input)); }};
 }

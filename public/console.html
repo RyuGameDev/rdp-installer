@@ -202,6 +202,7 @@
 
     /* Terminal Console */
     .terminal-card {
+      scroll-margin-top: 72px;
       background: var(--terminal-bg);
       border: 1px solid var(--terminal-border);
       border-radius: var(--radius);
@@ -433,7 +434,7 @@
   <header class="navbar">
     <div class="nav-inner">
       <div class="nav-left">
-        <a href="/" class="btn-back" title="Kembali ke Setup">
+        <a href="/?setup=1" class="btn-back" title="Kembali ke form instalasi" aria-label="Kembali ke form instalasi">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="15 18 9 12 15 6"></polyline>
           </svg>
@@ -547,7 +548,7 @@
     </div>
 
     <!-- Terminal Console Card -->
-    <div class="terminal-card">
+    <div class="terminal-card" id="log" role="region" aria-label="Log instalasi" tabindex="-1">
       <div class="terminal-header">
         <div class="terminal-dots">
           <div class="tdot r"></div>
@@ -736,14 +737,16 @@
     const opened = browserHistory.open(queryId, fallback);
     let job = opened?.job;
     const sessionData = opened?.session;
-    const resumedWithoutSsh = sessionData && !sessionData.sshPassword && !sessionData.sshKey;
+    function hasSshLogin() {
+      return Boolean(sessionData?.sshPassword || sessionData?.sshKey);
+    }
     const note = document.getElementById('syncNote');
     function showCheck(message) {
       const checked = job?.checkedAt ? 'Pengecekan terakhir ' + new Date(job.checkedAt).toLocaleString('id-ID') + '. ' : '';
       note.textContent = checked + message;
     }
     function showResumeAuth() {
-      const show = resumedWithoutSsh && currentStatus !== 'DONE';
+      const show = !hasSshLogin() && currentStatus !== 'DONE';
       document.getElementById('resumeAuth').hidden = !show;
       if (!show) return;
       const key = sessionData.authMethod === 'key';
@@ -772,7 +775,8 @@
       document.getElementById('infoOs').textContent = sessionData.osName;
       startTimestamp = sessionData.startTime || Date.now();
       document.getElementById('infoStart').textContent = formatTime(new Date(startTimestamp));
-      if (!queryId) window.history.replaceState(null, '', '/console.html?job=' + encodeURIComponent(job.id));
+      browserHistory.rememberConsole(job.id);
+      if (!queryId) window.history.replaceState(null, '', browserHistory.consoleUrl(job.id, true));
       if (sessionData.developerTools?.length) {
         const toolsNote = document.createElement('div');
         toolsNote.className = 'rdp-note';
@@ -874,7 +878,7 @@
         job = browserHistory.progress(job, {status: currentStatus, lastStep: lastConfirmedStep, checkedAt,
           readyAt: data.status === 'DONE' && data.rdpReady === true ? checkedAt : 0}, records);
         job.logs.forEach(renderRecord);
-        showCheck(sessionData.sshPassword || sessionData.sshKey || currentStatus === 'DONE' ? '' : 'Web memantau RDP. Masukkan kembali login SSH untuk membaca log Linux.');
+        showCheck(hasSshLogin() || currentStatus === 'DONE' ? '' : 'Web memantau RDP. Masukkan kembali login SSH untuk membaca log Linux.');
         showResumeAuth();
         updateElapsed();
       } catch (e) {
@@ -892,6 +896,9 @@
       showResumeAuth();
       showCheck('Sedang mengecek kondisi VPS.');
       updateElapsed();
+      if (!queryId || window.location.hash === '#log' || job.checkedAt || !hasSshLogin()) {
+        document.getElementById('log').scrollIntoView({block:'start', behavior:'instant'});
+      }
       setInterval(updateElapsed, 1000);
       pollInterval = setInterval(pollStatus, 5000);
       pollStatus();

@@ -24,8 +24,6 @@ app.get('/api/windows-policy-script', require('./api/windows-policy-script'));
 app.post('/api/poll', pollHandler);
 app.post('/api/hermes-upload', require('./api/hermes-upload'));
 app.post('/api/notify-ready', require('./api/notify-ready'));
-app.get('/api/telegram-private', require('./api/telegram-private'));
-app.post('/api/telegram-private', require('./api/telegram-private'));
 
 function jobState(job) {
   return {
@@ -111,6 +109,8 @@ app.get('/console/stream/:id', (req, res) => {
   job.clients.add(res);
   req.on('close', () => job.clients.delete(res));
 });
+
+app.get('/console', (req, res) => res.sendFile(path.join(__dirname, 'public', 'console.html')));
 
 app.get('/console/:id', (req, res) => {
   if (!jobs.has(req.params.id)) return res.status(404).send('Sesi tidak ditemukan atau server telah dimulai ulang.');

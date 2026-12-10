@@ -1,4 +1,10 @@
 (() => {
+  const savedSession = browserHistory.open(null);
+  const explicitSetup = new URLSearchParams(window.location.search).get('setup') === '1';
+  if (savedSession && !explicitSetup) {
+    window.location.replace(browserHistory.consoleUrl(savedSession.job.id, true));
+    return;
+  }
   const form = document.getElementById('installForm');
   const field = id => document.getElementById(id);
   const toolBoxes = new Map();
@@ -80,7 +86,7 @@
       const row = document.createElement('div');
       row.className = 'saved-job';
       const link = document.createElement('a');
-      link.href = '/console.html?job=' + encodeURIComponent(job.id);
+      link.href = browserHistory.consoleUrl(job.id, true);
       link.textContent = job.ip + ' · ' + job.osName;
       const detail = document.createElement('small');
       detail.textContent = installStates[job.status] + ' · ' + new Date(job.checkedAt || job.startTime).toLocaleString('id-ID');
@@ -94,7 +100,6 @@
       box.append(row);
     }
   }
-  browserHistory.open(null); // Migrate an installation still open in a tab from the previous version.
   renderHistory();
   window.addEventListener('pageshow', renderHistory);
   window.addEventListener('storage', renderHistory);

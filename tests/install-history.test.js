@@ -40,6 +40,27 @@ test('preferences and job metadata only keep allowed fields, with a separate rec
   assert.equal(reopened.open(a.id),null);
 });
 
+test('a new browser session resumes the last console the user opened', () => {
+  const local = storage(), manager = history(local,storage());
+  const first = manager.start(sample).job;
+  const second = manager.start({...sample,startTime:2}).job;
+  const otherTab = history(local,storage());
+  otherTab.rememberConsole(first.id);
+  assert.equal(manager.open(null).job.id,first.id);
+  manager.progress(second,{status:'RAM_BOOT',checkedAt:4},[{code:'reboot',at:4}]);
+  const reopened = history(local,storage());
+  assert.equal(reopened.open(null).job.id,first.id);
+  assert.equal(reopened.open(null).session.rdpPassword,undefined);
+  assert.equal(reopened.consoleUrl(first.id,true),'/console?job='+first.id+'#log');
+  reopened.forget(first.id);
+  assert.equal(reopened.open(null).job.id,second.id);
+  assert.equal(reopened.open(first.id),null);
+  local.setItem('rdp-installer.v1.current', JSON.stringify('missing-job'));
+  assert.equal(reopened.open(null).job.id,second.id);
+  reopened.forget(second.id);
+  assert.equal(reopened.open(null),null);
+});
+
 test('history is bounded and survives corrupt data or denied browser storage', () => {
   const local=storage(), manager=history(local,storage());
   for(let i=0;i<11;i++) manager.start({...sample,startTime:i+1});

@@ -75,7 +75,7 @@ Pengaturan Windows langsung terlihat di form. Buka **Developer tools** untuk mem
 
 Pilihannya mencakup VS Code, Google Antigravity IDE, ChatGPT Desktop, Node.js LTS dan npm melalui nvm-windows, CPython 3.13 melalui uv, Rust stable dan Cargo, Go, PHP CLI, serta Git. Rust menyertakan MSVC Build Tools dan Windows SDK. ChatGPT memakai Microsoft Store melalui WinGet pada Windows 10/11. Hasil pada image Tiny bergantung pada komponen Store yang tersedia. [Distribusi ChatGPT untuk Windows](https://help.openai.com/en/articles/9982051-using-the-chatgpt-windows-app)
 
-Browser mengingat pilihan form dan delapan instalasi terbaru. Buka **Lanjutkan instalasi** di halaman awal dengan profil browser yang sama untuk melihat IP, waktu, tahap terakhir, dan log yang sudah diterima. Pemantauan dimulai lagi saat konsol dibuka. Password, private key, URL ISO, dan unggahan tidak masuk ke riwayat permanen. Untuk membaca log SSH Linux setelah menutup browser, buka **Baca kembali log SSH**. Waktu selesai yang ditampilkan mengikuti saat web pertama kali mendeteksi RDP.
+Browser menyimpan pilihan form dan riwayat delapan instalasi terbaru. Setelah Chrome ditutup, buka lagi halaman awal atau `/console` dari alamat web dan profil browser yang sama. Konsol langsung menampilkan log instalasi terakhir yang kamu buka, lengkap dengan waktunya, lalu memeriksa status RDP lagi. Panah kembali membuka form untuk memulai instalasi baru atau memilih instalasi lain dari riwayat. Riwayat lokal menyimpan ringkasan aktivitas. Untuk mengambil log SSH Linux yang baru setelah sesi tab berakhir, gunakan **Baca kembali log SSH**. Waktu selesai mengikuti saat web pertama kali mendeteksi RDP.
 
 ## Chrome ANGLE / D3D11 WARP
 
@@ -130,7 +130,7 @@ Log/konfigurasi tugas berada di `%ProgramData%\RdpInstaller\Access`, dengan ACL 
 
 ## Notifikasi admin Telegram
 
-Untuk instalasi milikmu, tombol **Hubungkan browser installer saya** di pesan **RDP siap** untuk VPS pribadi membuka undangan yang berlaku 24 jam. Buka dari browser yang biasa kamu pakai, cocokkan empat digit terakhir tujuan, lalu klik **Hubungkan browser ini**. Selama 30 hari, instalasi dari browser itu dapat mengirim IP, port, username dan password RDP ke chat pribadi yang sama setelah RDP terverifikasi. Opsi ini bisa dimatikan per instalasi atau lewat **Putuskan browser**. Pasangan disimpan sebagai cookie HTTPS khusus browser tersebut. Password SSH dan isi PEM tidak ikut terkirim. Profil VPS admin yang sudah didaftarkan tetap bekerja.
+Setelah backend memverifikasi RDP, bot otomatis mengirim pesan **RDP siap** ke chat admin. Pemberitahuan berasal dari proses instalasi di VPS dan tetap berjalan saat browser ditutup.
 
 Notifikasi status instalasi memakai satu bot dan chat admin di environment backend. Salin `.env.example` menjadi `.env` untuk server lokal (Node 20.12+), lalu isi:
 
