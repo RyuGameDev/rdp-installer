@@ -3,7 +3,7 @@ const installStates = {
   INSTALLING_OS: 'Memasang Windows', WAITING_RDP: 'Menunggu respons RDP', ERROR: 'Instalasi gagal', DONE: 'RDP siap'
 };
 const preferenceFields = {
-  text: ['ip','sshUser','sshPort','rdpUser','rdpPort','windowsSshPort','dashboardPort','webuiPort','dashboardTunnelHostname','tunnelHostname'],
+  text: ['ip','sshUser','sshPort','rdpUser','rdpPort','windowsSshPort','dashboardPort','webuiPort','dashboardTunnelHostname','tunnelHostname','dashboardDomain','webuiDomain'],
   checks: ['enableGpu','disableWindowsUpdate','disableCrashReboot','enableSsh','enableAgentStack'],
   radios: ['os','vpsProvider','dashboardAccess','webuiAccess']
 };

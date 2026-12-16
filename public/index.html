@@ -831,47 +831,10 @@
 
       <h2 class="windows-options-heading">Pengaturan Windows (opsional)</h2>
 
-      <!-- Section 2: Target Provider VPS -->
+      <!-- Section 2: Windows Edition -->
       <section class="card">
         <div class="card-title">
           <span class="num">2</span>
-          <span>Target Provider VPS</span>
-        </div>
-
-        <div class="provider-list" id="providerList">
-          <!-- Standard VPS -->
-          <label class="provider-item selected" id="providerStandardItem">
-            <input type="radio" name="vpsProvider" value="standard" checked>
-            <div class="os-indicator"><div class="os-indicator-inner"></div></div>
-            <div class="os-info">
-              <div class="os-name">Standard VPS (Umum)</div>
-              <div class="os-badge">Port Bebas • Tunnel Support</div>
-            </div>
-          </label>
-
-          <!-- UpCloud -->
-          <label class="provider-item" id="providerUpcloudItem">
-            <input type="radio" name="vpsProvider" value="upcloud">
-            <div class="os-indicator"><div class="os-indicator-inner"></div></div>
-            <div class="os-info">
-              <div class="os-name">UpCloud (Free Trial)</div>
-              <div class="os-badge" style="background: rgba(245, 158, 11, 0.12); border-color: rgba(245, 158, 11, 0.25); color: #f59e0b;">Khusus Free Trial • Direct 443</div>
-            </div>
-          </label>
-        </div>
-
-        <div id="upcloudNotice" style="display:none; margin-top: 12px;">
-          <div style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 8px; padding: 10px 12px; font-size: 11px; color: #fbbf24; line-height: 1.5;">
-            <strong>⚡ Optimalisasi UpCloud Free Trial:</strong><br>
-            Firewall cloud UpCloud Free Trial memblokir outbound port 7844 (Cloudflare Tunnel) dan port inbound custom. Hermes WebUI dan Dashboard otomatis dikonfigurasi berbagi <strong>Direct HTTPS Port 443</strong> dengan subdomain gratis otomatis (nip.io) atau domain sendiri.
-          </div>
-        </div>
-      </section>
-
-      <!-- Section 3: Windows Edition -->
-      <section class="card">
-        <div class="card-title">
-          <span class="num">3</span>
           <span>Pilih Edisi Windows</span>
         </div>
 
@@ -948,10 +911,10 @@
         </div>
       </section>
 
-      <!-- Section 4: RDP Credentials -->
+      <!-- Section 3: RDP Credentials -->
       <section class="card">
         <div class="card-title">
-          <span class="num">4</span>
+          <span class="num">3</span>
           <span>Kredensial RDP Baru</span>
         </div>
 
@@ -982,10 +945,10 @@
         </div>
       </section>
 
-      <!-- Section 5: Software GPU & Optimasi -->
+      <!-- Section 4: Software GPU & Optimasi -->
       <section class="card">
         <div class="card-title">
-          <span class="num">5</span>
+          <span class="num">4</span>
           <span>Grafis Chrome (CPU)</span>
         </div>
 
@@ -1010,7 +973,7 @@
 
 
       <section class="card">
-        <div class="card-title"><span class="num">6</span><span>Update &amp; restart Windows</span></div>
+        <div class="card-title"><span class="num">5</span><span>Update &amp; restart Windows</span></div>
         <label class="gpu-toggle-card">
           <input type="checkbox" id="disableWindowsUpdate" name="disableWindowsUpdate" checked>
           <div class="gpu-checkbox"><svg class="check-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg></div>
@@ -1032,7 +995,7 @@
 
       <!-- Windows SSH access -->
       <section class="card">
-        <div class="card-title"><span class="num">7</span><span>Akses SSH Windows</span></div>
+        <div class="card-title"><span class="num">6</span><span>Akses SSH Windows</span></div>
         <label class="gpu-toggle-card">
           <input type="checkbox" id="enableSsh" name="enableSsh" checked>
           <div class="gpu-checkbox"><svg class="check-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg></div>
@@ -1062,7 +1025,39 @@
         </label>
         <fieldset class="agent-options" id="agentOptions" hidden disabled>
           <legend>Akses aplikasi</legend>
-          <div id="upcloudSniOptions" style="display:none; margin-bottom: 14px; background: rgba(37, 99, 235, 0.06); border: 1px solid rgba(37, 99, 235, 0.25); border-radius: 8px; padding: 12px;">
+          <fieldset class="agent-options agent-access" id="agentProviderOptions" style="margin-top:0;">
+            <legend>Target Provider VPS</legend>
+            <p class="gpu-desc">Pilih UpCloud (Free Trial) jika memasang Hermes pada VPS UpCloud Free Trial yang memblokir port custom dan Cloudflare Tunnel.</p>
+            <div class="provider-list" id="providerList">
+              <!-- Standard VPS -->
+              <label class="provider-item selected" id="providerStandardItem">
+                <input type="radio" name="vpsProvider" value="standard" checked>
+                <div class="os-indicator"><div class="os-indicator-inner"></div></div>
+                <div class="os-info">
+                  <div class="os-name">Standard VPS (Umum)</div>
+                  <div class="os-badge">Port Bebas • Tunnel Support</div>
+                </div>
+              </label>
+
+              <!-- UpCloud -->
+              <label class="provider-item" id="providerUpcloudItem">
+                <input type="radio" name="vpsProvider" value="upcloud">
+                <div class="os-indicator"><div class="os-indicator-inner"></div></div>
+                <div class="os-info">
+                  <div class="os-name">UpCloud (Free Trial)</div>
+                  <div class="os-badge" style="background: rgba(245, 158, 11, 0.12); border-color: rgba(245, 158, 11, 0.25); color: #f59e0b;">Khusus Free Trial • Direct 443</div>
+                </div>
+              </label>
+            </div>
+
+            <div id="upcloudNotice" style="display:none; margin-top: 12px;">
+              <div style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 8px; padding: 10px 12px; font-size: 11px; color: #fbbf24; line-height: 1.5;">
+                <strong>⚡ Optimalisasi UpCloud Free Trial:</strong><br>
+                Firewall cloud UpCloud Free Trial memblokir outbound port 7844 (Cloudflare Tunnel) dan port inbound custom. Hermes WebUI dan Dashboard otomatis dikonfigurasi berbagi <strong>Direct HTTPS Port 443</strong> dengan subdomain gratis otomatis (nip.io) atau domain sendiri.
+              </div>
+            </div>
+          </fieldset>
+          <div id="upcloudSniOptions" style="display:none; margin-top: 12px; margin-bottom: 14px; background: rgba(37, 99, 235, 0.06); border: 1px solid rgba(37, 99, 235, 0.25); border-radius: 8px; padding: 12px;">
             <div style="font-size: 12px; font-weight: 600; color: #93c5fd; margin-bottom: 6px;">
               🌐 UpCloud Multi-Domain SNI (Berbagi Port 443)
             </div>
@@ -1176,7 +1171,7 @@
 
       <div class="modal-summary">
         <div class="summary-line"><span>Target IP:</span><strong id="sumIp">-</strong></div>
-        <div class="summary-line"><span>Provider:</span><strong id="sumProvider">Standard (Umum)</strong></div>
+        <div class="summary-line" id="sumProviderRow" hidden><span>Provider Hermes:</span><strong id="sumProvider">Standard (Umum)</strong></div>
         <div class="summary-line"><span>OS:</span><strong id="sumOs">-</strong></div>
         <div class="summary-line"><span>RDP User:</span><strong id="sumUser">-</strong></div>
         <div class="summary-line"><span>RDP Port:</span><strong id="sumPort">-</strong></div>
@@ -1323,8 +1318,13 @@
       const rdpUser = document.getElementById('rdpUser').value.trim() || 'Ryudev';
       const rdpPort = document.getElementById('rdpPort').value || '3389';
       const isGpu = document.getElementById('enableGpu').checked;
-      const vpsProvider = document.querySelector('input[name="vpsProvider"]:checked')?.value || 'standard';
+      const isAgentStack = document.getElementById('enableAgentStack').checked;
+      const vpsProvider = isAgentStack
+        ? (document.querySelector('input[name="vpsProvider"]:checked')?.value || 'standard')
+        : 'standard';
+      const sumProviderRow = document.getElementById('sumProviderRow');
       const sumProvider = document.getElementById('sumProvider');
+      if (sumProviderRow) sumProviderRow.hidden = !isAgentStack;
       if (sumProvider) {
         sumProvider.textContent = vpsProvider === 'upcloud' ? 'UpCloud (Khusus Free Trial)' : 'Standard (Umum)';
       }
@@ -1354,7 +1354,10 @@
       const form = document.getElementById('installForm');
       const formData = new FormData(form);
       const isGpu = document.getElementById('enableGpu').checked;
-      const vpsProvider = formData.get('vpsProvider') || document.querySelector('input[name="vpsProvider"]:checked')?.value || 'standard';
+      const enableAgentStack = document.getElementById('enableAgentStack').checked;
+      const vpsProvider = enableAgentStack
+        ? (formData.get('vpsProvider') || document.querySelector('input[name="vpsProvider"]:checked')?.value || 'standard')
+        : 'standard';
 
       const payload = {
         vpsProvider,
@@ -1373,7 +1376,7 @@
         disableWindowsUpdate: document.getElementById('disableWindowsUpdate').checked,
         disableCrashReboot: document.getElementById('disableCrashReboot').checked,
         enableSsh: document.getElementById('enableSsh').checked,
-        enableAgentStack: document.getElementById('enableAgentStack').checked,
+        enableAgentStack,
         windowsSshPort: Number(formData.get('windowsSshPort')) || 22
       };
 

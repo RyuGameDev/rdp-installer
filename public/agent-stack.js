@@ -115,7 +115,7 @@ const agentStackForm = (() => {
       });
     }
   });
-  window.addEventListener('pageshow', update);
+  window.addEventListener('pageshow', handleProviderChange);
   update();
 
   function choices() {

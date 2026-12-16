@@ -253,3 +253,49 @@ test('upload API validates references and writes a bounded chunk to the authenti
   assert.ok(command.includes('umask 077'));assert.ok(command.includes('chunk-0'));
   assert.doesNotMatch(command,/dGVzdA|fixture/);
 });
+
+test('provider selector lives inside Hermes options and only activates when Hermes is checked', async () => {
+  const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8').replace(/\r\n/g, '\n');
+  const [beforeAgent, agentSection] = html.split('<fieldset class="agent-options" id="agentOptions" hidden disabled>');
+  assert.doesNotMatch(beforeAgent, /id="providerList"|name="vpsProvider"|Target Provider VPS/);
+  assert.match(agentSection, /^[\s\S]*?<fieldset[^>]+id="agentProviderOptions"[\s\S]*?id="providerList"[\s\S]*?id="upcloudSniOptions"/);
+  assert.match(beforeAgent, /<span class="num">2<\/span>\s*<span>Pilih Edisi Windows<\/span>/);
+  assert.match(beforeAgent, /<span class="num">6<\/span>\s*<span>Akses SSH Windows<\/span>/);
+
+  const byId = formFields();
+  byId('ip').value = base.ip;
+  byId('sshPassword').value = base.sshPassword;
+  byId('rdpPassword').value = 'ryudev';
+  byId('rdpPort').value = '3389';
+  byId('windowsSshPort').value = '22';
+  byId('dashboardPort').value = '443';
+  byId('webuiPort').value = '443';
+  let payload;
+  const ctx = vm.createContext({
+    document: {
+      getElementById: byId,
+      querySelectorAll: () => [],
+      querySelector: sel => sel === 'input[name="vpsProvider"]:checked' ? {value: 'upcloud'} : null
+    },
+    crypto: crypto.webcrypto, Blob, window: {addEventListener(){}, location:{}},
+    FormData: class { get(id){return byId(id).value;} getAll(){return [];} },
+    developerTools: {labels(){return [];}},
+    browserHistory: {start(){return {url:'/console.html?job=test'};}}, setTimeout(){},
+    async fetch(_url, req) { payload = JSON.parse(req.body); return {status:200, json:async()=>({success:true})}; }
+  });
+  vm.runInContext(fs.readFileSync(path.join(root, 'public/agent-stack.js'), 'utf8'), ctx);
+  vm.runInContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], ctx);
+
+  byId('enableAgentStack').checked = false;
+  vm.runInContext('showConfirmModal()', ctx);
+  assert.equal(byId('sumProviderRow').hidden, true);
+  await vm.runInContext('submitInstall()', ctx);
+  assert.equal(payload.vpsProvider, 'standard');
+
+  byId('enableAgentStack').checked = true;
+  vm.runInContext('showConfirmModal()', ctx);
+  assert.equal(byId('sumProviderRow').hidden, false);
+  assert.equal(byId('sumProvider').textContent, 'UpCloud (Khusus Free Trial)');
+  await vm.runInContext('submitInstall()', ctx);
+  assert.equal(payload.vpsProvider, 'upcloud');
+});
