@@ -32,6 +32,7 @@ try {
     function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing, $TimeoutSec, $ErrorAction) Set-Content -LiteralPath $OutFile -Value 'test fixture only' }
     function Get-AuthenticodeSignature { param($LiteralPath) [pscustomobject]@{ Status=$(if ($script:signatureValid) {'Valid'} else {'NotSigned'}); SignerCertificate=[pscustomobject]@{Subject='CN=Google LLC, O=Google LLC, C=US'} } }
     function Start-Process { param($FilePath, $ArgumentList, $WindowStyle, [switch]$Wait, [switch]$PassThru) $script:startedInstaller++; [pscustomobject]@{ExitCode=$script:msiExit} }
+    function Start-Sleep { param($Seconds) $script:msiExit=0 }
     $rejected = $false
     try { Install-ChromeBrowser -InstallDirectory $fixtureRoot } catch { $rejected = $true }
     Assert-True $rejected 'Unsigned installer accepted'
@@ -41,6 +42,10 @@ try {
     $rejected = $false
     try { Install-ChromeBrowser -InstallDirectory $fixtureRoot } catch { $rejected = $true }
     Assert-True $rejected 'Failed MSI reported as successful'
+    $script:msiExit = 1618
+    $before = $script:startedInstaller
+    Install-ChromeBrowser -InstallDirectory $fixtureRoot
+    Assert-True ($script:startedInstaller -eq $before + 2) 'Chrome did not retry when Windows Installer was busy.'
     $script:msiExit = 3010
     Install-ChromeBrowser -InstallDirectory $fixtureRoot
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $fixtureRoot 'googlechromestandaloneenterprise64.msi'))) 'Temporary MSI not cleaned up'

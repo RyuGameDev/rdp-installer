@@ -80,7 +80,7 @@ test('Telegram callback rejects invalid tickets and waits for verified RDP befor
   let valid = false, ready = false, sends = 0, probes = 0;
   const handler = load('api/notify-ready.js', {
     '../lib/notifications': {
-      notificationSettings:()=>({}), readNotificationTicket:()=>{if(!valid)throw Error();return {...body,enableSsh:true};},
+      notificationSettings:()=>({}), readNotificationTicket:()=>{if(!valid)throw Error();return {...body,id:'fixture-id',enableSsh:true};},
       sendReadyNotification:async()=>{sends++;}
     },
     '../lib/rdp-ready':{checkRdpReady:async()=>{probes++;return ready;}},
@@ -98,6 +98,38 @@ test('Telegram callback rejects invalid tickets and waits for verified RDP befor
   assert.doesNotMatch(JSON.stringify(res),/testing!123|RyuTest/);
 });
 
+test('concurrent or repeated callbacks share a send, and a failed send can retry', async () => {
+  let sends = 0;
+  let fail = true;
+  const handler = load('api/notify-ready.js', {
+    '../lib/notifications': {
+      notificationSettings: () => ({}),
+      readNotificationTicket: id => ({...body, id}),
+      sendReadyNotification: async () => {
+        sends++;
+        await new Promise(setImmediate);
+        if (fail) throw new Error('offline');
+      }
+    },
+    '../lib/rdp-ready': {checkRdpReady: async () => true}
+  });
+  async function post(ticket) {
+    const res = response();
+    await handler({method:'POST', body:{ticket}}, res);
+    return res;
+  }
+  const failed = await Promise.all([post('one'), post('one')]);
+  assert.ok(failed.every(res => res.code === 503 && res.data.sent === false));
+  assert.equal(sends, 1);
+  fail = false;
+  const retried = await Promise.all([post('one'), post('one')]);
+  assert.ok(retried.every(res => res.code === 200 && res.data.sent === true));
+  assert.equal((await post('one')).data.sent, true);
+  assert.equal(sends, 2);
+  assert.equal((await post('another')).data.sent, true);
+  assert.equal(sends, 3);
+});
+
 test('admin notification contains status without user credentials, even for an old ticket', async () => {
   let request;
   const notifications = load('lib/notifications.js',{},{
@@ -109,8 +141,8 @@ test('admin notification contains status without user credentials, even for an o
   assert.match(request.body.text,/RDP siap di:/);
   assert.match(request.body.text,/OS: Windows 10 Pro \(Original\)/);
   assert.match(request.body.text,/Spesifikasi: CPU: 4 vCPU \| RAM: 8 GB RAM \| Storage: 80 GB/);
-  assert.match(request.body.text,/192\.0\.2\.10:3390/);
-  assert.doesNotMatch(request.body.text,/testing!123|RyuTest|password|username|private key/i);
+  assert.match(request.body.text,/^hostname: 192\.0\.2\.10\nport: 3390$/m);
+  assert.doesNotMatch(request.body.text,/testing!123|RyuTest|password|username|private key|^(user|pass):/im);
   assert.equal(request.body.protect_content,true);
   await notifications.sendReadyNotification({...body,id:'test-id',rdpPort:3390}, {botToken:'test',chatId:'fixed-admin'},false);
   assert.doesNotMatch(request.body.text,/192\.0\.2\.10|ryudev/i);
@@ -134,9 +166,11 @@ test('the same ready message includes the private admin profile only for its exa
   const job = notifications.readNotificationTicket(ticket(install), settings);
   assert.ok(job.profileTag);
   assert.doesNotMatch(JSON.stringify(job), /ryutest|ryudev/i);
-  await notifications.sendReadyNotification(job, settings, true);
+  await notifications.sendReadyNotification(job, settings, false);
   assert.match(sent.text, /RDP siap di:\nOS: Windows 11 Pro/);
-  assert.match(sent.text, /Host: 192\.0\.2\.10:3389\nUsername: RyuTest\nPassword: ryudev/);
+  assert.match(sent.text, /^hostname: 192\.0\.2\.10\nport: 3389\nuser: RyuTest\npass: ryudev$/m);
+  assert.match(sent.text, /SSH: belum terverifikasi saat RDP siap\./);
+  assert.ok(sent.text.endsWith('ID instalasi: ' + job.id));
   assert.equal(sent.chat_id, profile.chatId);
   assert.equal(sent.protect_content, true);
   assert.equal(sent.reply_markup, undefined);
@@ -144,13 +178,13 @@ test('the same ready message includes the private admin profile only for its exa
     const other = notifications.readNotificationTicket(ticket({...install, ...change}), settings);
     assert.equal(other.profileTag, undefined);
     await notifications.sendReadyNotification(other, settings, false);
-    assert.doesNotMatch(sent.text, /Username:|Password:/);
-    if (!change.rdpPassword) assert.doesNotMatch(sent.text, /Host:/);
+    assert.doesNotMatch(sent.text, /^(user(name)?|pass(word)?):/im);
+    if (!change.rdpPassword) assert.doesNotMatch(sent.text, /^(host(name)?|port):/im);
   }
   for (const change of [{TELEGRAM_ADMIN_RDPS:'[]'}, {TELEGRAM_CHAT_ID:'99999'}, {TELEGRAM_CHAT_ID:'-123456'},
     {TELEGRAM_ADMIN_RDPS:JSON.stringify([{...profile,password:'rotated'}])}]) {
     await notifications.sendReadyNotification(job, notifications.notificationSettings({...env, ...change}), false);
-    assert.doesNotMatch(sent.text, /Username:|Password:|Host:/);
+    assert.doesNotMatch(sent.text, /^(user(name)?|pass(word)?|host(name)?|port):/im);
   }
   assert.throws(() => notifications.notificationSettings({...env, TELEGRAM_ADMIN_RDPS:'bad JSON'}), /TELEGRAM_ADMIN_RDPS/);
 });
@@ -192,7 +226,7 @@ test('browser input cannot change the ready notification or its recipient', asyn
   await notifications.sendReadyNotification(job, settings, true);
   assert.equal(sent.chat_id, settings.chatId);
   assert.match(sent.text, /RDP siap/);
-  assert.doesNotMatch(sent.text, /Username:|Password:|Hubungkan|testing!123/);
+  assert.doesNotMatch(sent.text, /^(user(name)?|pass(word)?):|Hubungkan|testing!123/im);
   assert.equal(sent.reply_markup, undefined);
 });
 

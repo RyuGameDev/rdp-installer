@@ -124,10 +124,10 @@ RDP_PREPARE_REINSTALL
 sh "$RDP_INSTALLER_BOOT_DIR/prepare_reinstall.sh" "$RDP_INSTALLER_BOOT_DIR/linode_disk.sh"
 echo "[✓] reinstall.sh berhasil didownload"
 ${policyPatchSnippet}
-${gpuPatchSnippet}
 ${accessPatchSnippet}
-${agentPatchSnippet}
 ${buildDeveloperToolsPatchSnippet(options)}
+${agentPatchSnippet}
+${gpuPatchSnippet}
 echo "[*] Menjalankan instalasi Windows..."
 echo "🚀 Running Windows installer..."
 

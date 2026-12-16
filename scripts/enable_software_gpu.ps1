@@ -38,9 +38,14 @@ function Install-ChromeBrowser {
         if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(?:^|,\s*)O=Google (?:LLC|Inc\.)(?:,|$)') {
             throw 'Signature installer Chrome tidak valid atau penerbitnya bukan Google.'
         }
-        $process = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList @(
-            '/i', ('"{0}"' -f $installer), '/qn', '/norestart', '/L*v', ('"{0}"' -f $msiLog)
-        ) -WindowStyle Hidden -Wait -PassThru
+        # Another startup package may briefly own the Windows Installer lock.
+        for ($attempt = 1; $attempt -le 7; $attempt++) {
+            $process = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList @(
+                '/i', ('"{0}"' -f $installer), '/qn', '/norestart', '/L*v', ('"{0}"' -f $msiLog)
+            ) -WindowStyle Hidden -Wait -PassThru
+            if ($process.ExitCode -ne 1618 -or $attempt -eq 7) { break }
+            Start-Sleep -Seconds 10
+        }
         if ($process.ExitCode -notin @(0, 3010)) {
             throw "Instalasi Chrome gagal (kode $($process.ExitCode)). Lihat $msiLog"
         }
@@ -123,6 +128,7 @@ function Install-ChromeWarp {
 # Dot-sourcing exposes functions for isolated tests without changing the host.
 if ($MyInvocation.InvocationName -ne '.') {
     $ErrorActionPreference = 'Stop'
+    $ProgressPreference = 'SilentlyContinue'
     try {
         Install-ChromeWarp
     } catch {

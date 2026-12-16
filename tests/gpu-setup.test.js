@@ -121,7 +121,12 @@ function loadApi(captured, env = {}) {
   }
   const module = { exports: {} };
   vm.runInNewContext(fs.readFileSync(path.join(root, 'api/start.js'), 'utf8'), {
-    module, require: name => name === 'ssh2' ? { Client: FakeClient } : require(path.resolve(root, 'api', name)),
+    module, require(name) {
+      if (name === 'ssh2') return { Client: FakeClient };
+      const dependency = require(path.resolve(root, 'api', name));
+      if (name === '../lib/notifications') return {createNotification: options => dependency.createNotification(options, env)};
+      return dependency;
+    },
     Buffer, setTimeout, clearTimeout, Date, process:{env}
   });
   return module.exports;
@@ -318,22 +323,39 @@ test('browser inline scripts compile after replacing the execute button with a d
   }
 });
 
-test('SSH and encrypted callback configuration survive both shell layers without exposing the bot token', t => {
+test('startup registers notifications, SSH and developer tools before the Chrome download', async t => {
   const dir = fixture(t, original);
-  const access = buildWindowsAccessPatchSnippet({enableSsh:true, rdpUser:'RyuTest', rdpPort:3390, windowsSshPort:2222, notifyUrl:'https://example.test/api/notify-ready', notifyTicket:'test-ticket'});
-  fs.writeFileSync(path.join(dir, 'bundle.sh'), buildWindowsPolicyPatchSnippet({disableWindowsUpdate:true}) + buildGpuPatchSnippet() + access);
+  const captured = [];
+  const env = {TELEGRAM_BOT_TOKEN:'100000:testing_only_bot_token_123456',TELEGRAM_CHAT_ID:'123456',PUBLIC_BASE_URL:'https://example.test'};
+  const body = {ip:'192.0.2.10',sshPassword:'fixture-only',rdpUser:'RyuTest',rdpPort:3390,windowsSshPort:2222,
+    enableSsh:true,enableGpu:true,disableWindowsUpdate:true,developerTools:['rust','git']};
+  await loadApi(captured,env)({method:'POST',body},{
+    setHeader(){},status(code){assert.equal(code,200);return this;},json(result){assert.equal(result.success,true);}
+  });
+  const runner = captured[1];
+  assert.ok(!runner.includes(env.TELEGRAM_BOT_TOKEN));
+  const start = runner.indexOf('echo "[*] Menyiapkan windows-policy..."');
+  const end = runner.indexOf('echo "[*] Menjalankan instalasi Windows..."');
+  assert.ok(start > 0 && end > start);
+  fs.writeFileSync(path.join(dir, 'bundle.sh'), runner.slice(start,end));
   run(dir, 'sh bundle.sh');
   const hooks = [...fs.readFileSync(path.join(dir,'reinstall.sh'),'utf8').matchAll(/sh "([^"]+)" "\$initrd_dir\/trans.sh"/g)].map(m => m[1]);
-  assert.equal(hooks.length, 3);
+  assert.equal(hooks.length, 4);
   for (const hook of hooks) run(dir, 'sh ' + quote(hook) + ' initrd/trans.sh');
-  fs.mkdirSync(path.join(dir,'windows'));
+  fs.mkdirSync(path.join(dir,'windows/Windows/System32'),{recursive:true});
   const order = run(dir, 'os_dir=' + quote(unixPath(path.join(dir,'windows'))) + '; export os_dir; . ./initrd/trans.sh; printf "%s" "$bats"');
-  assert.equal(order, 'windows-set-netconf-eth0.bat windows-policy.bat windows-gpu.bat windows-access.bat');
+  assert.equal(order, 'windows-set-netconf-eth0.bat windows-policy.bat windows-access.bat windows-developer-tools.bat windows-gpu.bat');
   const payload = fs.readFileSync(path.join(dir,'windows/configure_windows_access.ps1'),'utf8');
   const config = JSON.parse(payload.match(/\$RdpAccessConfiguration = @'\n(.*)\n'@/)[1]);
   assert.equal(config.windowsSshPort, 2222);
   assert.equal(config.rdpUser, 'RyuTest');
-  assert.equal(config.notifyTicket, 'test-ticket');
+  assert.equal(config.notifyUrl, 'https://example.test/api/notify-ready');
+  const notifications = require('../lib/notifications');
+  const job = notifications.readNotificationTicket(config.notifyTicket, notifications.notificationSettings(env));
+  assert.equal(job.rdpPort,3390);
+  assert.equal(job.ip,body.ip);
+  assert.match(payload,/RdpInstaller-NotifyReady/);
+  assert.match(fs.readFileSync(path.join(dir,'windows/Windows/System32/rdp-developer-tools.ps1'),'utf8'), /Register-DevMachineTask/);
   assert.doesNotMatch(payload, /TELEGRAM_BOT_TOKEN|api\.telegram\.org/);
   assert.equal(buildWindowsAccessPatchSnippet({enableSsh:false}), '');
 });

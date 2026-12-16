@@ -71,7 +71,11 @@ Form web cukup diisi dengan IP, port, dan autentikasi SSH. Edisi Windows, akun R
 
 ## Developer tools dan riwayat instalasi
 
-Pengaturan Windows langsung terlihat di form. Buka **Developer tools** untuk memilih Hermes, aplikasi, dan bahasa secara terpisah, satu pilihan per baris. Pilihan awal kosong. Mencentang Hermes menampilkan pengaturan Dashboard, WebUI, akses jaringan, dan pemulihan backup. Paket pengembangan lainnya dijadwalkan saat login RDP pertama. Buka **Status developer tools** di desktop untuk melihat hasil pemasangannya. Paket yang gagal dicoba lagi saat login berikutnya.
+Pengaturan Windows langsung terlihat di form. Buka **Developer tools** untuk memilih Hermes, aplikasi, dan bahasa secara terpisah, satu pilihan per baris. Pilihan awal kosong. Mencentang Hermes menampilkan pengaturan Dashboard, WebUI, akses jaringan, dan pemulihan backup.
+
+Saat startup, Windows mulai memasang paket sistem yang dipilih dengan urutan Git, VS Code, Go, lalu PHP. Saat login pertama, akun RDP melanjutkan paket yang belum selesai, kemudian memasang pilihan lain yang membutuhkan profil pengguna. Rust dan MSVC mendapat giliran terakhir. Kedua tugas memakai satu antrean dan mencatat paket yang berhasil. Jika pemasangan gagal, Windows menjadwalkan hingga tiga percobaan ulang dengan jeda satu menit. Login berikutnya juga melanjutkan paket yang masih tertunda.
+
+RDP bisa dipakai sambil menunggu unduhan. Buka **Status developer tools** di desktop untuk melihat waktu dan hasil pemasangan tiap paket. Log tersimpan di `%ProgramData%\RdpInstaller\DeveloperTools\setup.log`. Buka terminal baru setelah Git terpasang agar terminal membaca PATH terbaru.
 
 Pilihannya mencakup VS Code, Google Antigravity IDE, ChatGPT Desktop, Node.js LTS dan npm melalui nvm-windows, CPython 3.13 melalui uv, Rust stable dan Cargo, Go, PHP CLI, serta Git. Rust menyertakan MSVC Build Tools dan Windows SDK. ChatGPT memakai Microsoft Store melalui WinGet pada Windows 10/11. Hasil pada image Tiny bergantung pada komponen Store yang tersedia. [Distribusi ChatGPT untuk Windows](https://help.openai.com/en/articles/9982051-using-the-chatgpt-windows-app)
 
@@ -122,7 +126,7 @@ Kartu kredensial di console diisi dan ditampilkan setelah server menerima respon
 
 Centang **Konfigurasi SSH otomatis** aktif secara bawaan di web. `enableSsh: false` mematikannya; `windowsSshPort` menentukan port Windows (bawaan 22), terpisah dari port SSH Linux awal. SSH memakai akun dan password Windows/RDP yang sama. Tidak dibuat akun tambahan.
 
-Payload `configure_windows_access.ps1` dijalankan setelah konfigurasi jaringan, kebijakan, dan Chrome. Tugas SYSTEM `RdpInstaller-ConfigureAccess` menunggu setup Windows selesai, lalu mencoba pemasangan OpenSSH. Tugas berjalan kembali saat boot dan setiap dua menit selama tujuh hari; setelah pekerjaan berhasil, tugas dihapus. `sshd` tetap berjalan otomatis saat boot, dengan pemulihan service setelah kegagalan. Aturan Windows Firewall persisten memakai port pilihan; firewall provider harus mengizinkan port yang sama.
+Setelah jaringan dan kebijakan Windows siap, `configure_windows_access.ps1` mendaftarkan tugas akses sebelum unduhan Chrome. Tugas SYSTEM `RdpInstaller-ConfigureAccess` mencoba memasang OpenSSH setelah setup Windows selesai. Tugas dijalankan saat didaftarkan, saat boot, saat login, dan setiap menit selama tujuh hari hingga berhasil. Setelah berhasil, tugas dihapus. Windows menjalankan `sshd` otomatis saat boot dan memulihkannya setelah kegagalan. Windows Firewall mengizinkan port pilihan. Firewall provider juga perlu mengizinkan port tersebut.
 
 Installer mencoba komponen OpenSSH bawaan Windows terlebih dahulu. ISO yang menghapus Features on Demand memakai fallback MSI resmi Microsoft `10.0.0.0p2-Preview`, dengan verifikasi Authenticode Microsoft sebelum eksekusi. Kegagalan tidak ditandai sukses dan tidak memicu restart paksa. Konfigurasi lama dicadangkan sebagai `%ProgramData%\ssh\sshd_config.rdp-backup`; host key yang ada dipertahankan. Koneksi dibatasi ke nama akun RDP.
 
@@ -130,7 +134,9 @@ Log/konfigurasi tugas berada di `%ProgramData%\RdpInstaller\Access`, dengan ACL 
 
 ## Notifikasi admin Telegram
 
-Setelah backend memverifikasi RDP, bot otomatis mengirim pesan **RDP siap** ke chat admin. Pemberitahuan berasal dari proses instalasi di VPS dan tetap berjalan saat browser ditutup.
+Tugas Windows `RdpInstaller-NotifyReady` langsung memeriksa kesiapan RDP saat didaftarkan, terpisah dari pemasangan OpenSSH dan aplikasi. Selama setup, tugas mengecek kesiapan lokal setiap lima detik dalam satu putaran. Setelah akun Windows dan layanan RDP siap, backend memverifikasi negosiasi RDP dan TLS dari luar VPS lalu mengirim pesan **RDP siap**. Proses ini tetap berjalan saat browser ditutup.
+
+Jika pengiriman gagal, tugas mencoba hingga tiga kali per putaran dan aktif kembali setiap menit, saat boot, atau saat login. Setelah backend mengonfirmasi pengiriman, Windows menyimpan `ready-reported.flag` lalu menghapus tugas. Log ada di `%ProgramData%\RdpInstaller\Access\notification.log`.
 
 Notifikasi status instalasi memakai satu bot dan chat admin di environment backend. Salin `.env.example` menjadi `.env` untuk server lokal (Node 20.12+), lalu isi:
 
@@ -153,7 +159,7 @@ Untuk VPS milik admin, isi `TELEGRAM_ADMIN_RDPS` di backend dengan profil login 
 [{"chatId":"123456","ip":"192.0.2.10","port":3389,"user":"Admin","password":"contoh-ganti-ini"}]
 ```
 
-Saat IP, port, username Windows dan password cocok, pesan **RDP siap** yang sama juga memuat Host, Username dan Password. Nilainya berasal dari profil admin. Gunakan ID chat pribadi yang sama dengan `TELEGRAM_CHAT_ID`. Perubahan profil berlaku untuk instalasi baru. Menghapus profil juga menghentikan penyertaan detail login untuk tiket yang menunggu. Pada Vercel, simpan JSON di environment Production sebagai variabel sensitif.
+Saat IP, port, username Windows dan password cocok, pesan **RDP siap** yang sama memuat `hostname`, `port`, `user`, dan `pass` pada baris masing-masing. Kolom `hostname` berisi IP publik VPS. Nilai login berasal dari profil admin. Gunakan ID chat pribadi yang sama dengan `TELEGRAM_CHAT_ID`. Perubahan profil berlaku untuk instalasi baru. Menghapus profil juga menghentikan penyertaan detail login untuk tiket yang menunggu. Pada Vercel, simpan JSON di environment Production sebagai variabel sensitif.
 
 Tanda terima tersimpan di VPS agar kiriman yang sudah dikonfirmasi tidak diulang pada boot berikutnya. Jika respons jaringan hilang sesudah Telegram menerima pesan, pesan duplikat mungkin muncul dengan ID instalasi yang sama. Rotasi token bot membatalkan tiket lama.
 

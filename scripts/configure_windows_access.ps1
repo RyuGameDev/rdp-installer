@@ -1,4 +1,4 @@
-param([switch]$Unattended, [switch]$Worker)
+param([switch]$Unattended, [switch]$Worker, [switch]$Notify)
 
 $RdpAccessConfiguration = $null # RDP_ACCESS_CONFIGURATION
 
@@ -101,27 +101,25 @@ function Enable-RdpSshAccess {
 
 function Test-RdpWindowsSetupReady {
     param($Configuration)
-    $setup = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\Setup'
-    if ($setup.SystemSetupInProgress -eq 1 -or $setup.OOBEInProgress -eq 1) { return $false }
+    $setup = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\Setup' -ErrorAction SilentlyContinue
+    if (-not $setup -or $setup.SystemSetupInProgress -eq 1 -or $setup.OOBEInProgress -eq 1) { return $false }
     $user = Get-LocalUser -Name $Configuration.rdpUser -ErrorAction SilentlyContinue
     if (-not $user -or -not $user.Enabled) { return $false }
     $rdp = Get-Service TermService -ErrorAction SilentlyContinue
     if (-not $rdp -or $rdp.Status -ne 'Running') { return $false }
-    return [bool](Get-NetTCPConnection -State Listen -LocalPort $Configuration.rdpPort -ErrorAction SilentlyContinue)
+    $listeners = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()
+    return $listeners.Port -contains [int]$Configuration.rdpPort
 }
 
 function Get-RdpSystemSpecs {
     try {
-        $cpu = (Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Measure-Object -Property NumberOfLogicalProcessors -Sum).Sum
-        if (-not $cpu) { $cpu = (Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue).NumberOfCores }
-        $cpuStr = if ($cpu) { "$cpu vCPU" } else { "" }
-
-        $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+        $cpuStr = "$([Environment]::ProcessorCount) vCPU"
+        $os = Get-CimInstance Win32_OperatingSystem -OperationTimeoutSec 3 -ErrorAction SilentlyContinue
         $ramGb = if ($os -and $os.TotalVisibleMemorySize) { [math]::Round($os.TotalVisibleMemorySize / 1MB, 1) } else { 0 }
         $ramStr = if ($ramGb -gt 0) { "$ramGb GB RAM" } else { "" }
 
-        $disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'" -ErrorAction SilentlyContinue
-        $diskGb = if ($disk -and $disk.Size) { [math]::Round($disk.Size / 1GB, 0) } else { 0 }
+        $disk = [IO.DriveInfo]::new($env:SystemDrive)
+        $diskGb = if ($disk.IsReady) { [math]::Round($disk.TotalSize / 1GB, 0) } else { 0 }
         $diskStr = if ($diskGb -gt 0) { "$diskGb GB" } else { "" }
 
         return [PSCustomObject]@{
@@ -138,23 +136,45 @@ function Invoke-RdpReadyCallback {
     param($Configuration, [string]$Receipt, [bool]$SshServiceReady = $false)
     if (Test-Path -LiteralPath $Receipt) { return $true }
     if (-not $Configuration.notifyTicket) { return $true }
-    if (-not (Test-RdpWindowsSetupReady -Configuration $Configuration)) { return $false }
+    if (-not (Test-RdpWindowsSetupReady -Configuration $Configuration)) { return $null }
     try {
         $body = @{ ticket = $Configuration.notifyTicket; sshServiceReady = $SshServiceReady }
         $specs = Get-RdpSystemSpecs
         if ($specs) { $body.specs = $specs }
-        $result = Invoke-RestMethod -Method Post -Uri $Configuration.notifyUrl -ContentType 'application/json' -Body (
+        $result = Invoke-RestMethod -UseBasicParsing -Method Post -Uri $Configuration.notifyUrl -ContentType 'application/json' -Body (
             $body | ConvertTo-Json -Compress
         ) -TimeoutSec 20 -ErrorAction Stop
-        if ($result.sent -eq $true) {
+        if ($result.sent -is [bool] -and $result.sent) {
             [IO.File]::WriteAllText($Receipt, [DateTime]::UtcNow.ToString('o'))
             return $true
         }
     } catch {
         # Never include the exception request/response or notification ticket.
-        Write-Output 'Laporan kesiapan belum terkirim; akan dicoba lagi.'
+        Write-Host 'Laporan kesiapan belum terkirim. Akan dicoba lagi.'
     }
     return $false
+}
+
+function Invoke-RdpNotificationWorker {
+    param($Configuration, [string]$Directory)
+    $receipt = Join-Path $Directory 'ready-reported.flag'
+    $sshMarker = Join-Path $Directory 'ssh-configured.flag'
+    $failures = 0
+    # Poll locally during setup. Limit actual network retries in each run.
+    for ($check = 0; $check -lt 12; $check++) {
+        $sshReady = $Configuration.enableSsh -and (Test-Path -LiteralPath $sshMarker) -and
+            (Get-Service sshd -ErrorAction SilentlyContinue).Status -eq 'Running'
+        $sent = Invoke-RdpReadyCallback -Configuration $Configuration -Receipt $receipt -SshServiceReady $sshReady
+        if ($sent -eq $true) {
+            Unregister-ScheduledTask -TaskName 'RdpInstaller-NotifyReady' -Confirm:$false -ErrorAction SilentlyContinue
+            return
+        }
+        if ($null -ne $sent) {
+            $failures++
+            if ($failures -ge 3) { return }
+        }
+        if ($check -lt 11) { Start-Sleep -Seconds 5 }
+    }
 }
 
 function Invoke-RdpAccessWorker {
@@ -175,22 +195,54 @@ function Invoke-RdpAccessWorker {
             Write-Output 'Konfigurasi SSH belum berhasil; tugas akan mencoba lagi.'
         }
     }
-    $notified = Invoke-RdpReadyCallback -Configuration $Configuration -Receipt (Join-Path $Directory 'ready-reported.flag') -SshServiceReady ($Configuration.enableSsh -and $sshDone)
-    if ($sshDone -and $notified) {
+    if ($sshDone) {
         Unregister-ScheduledTask -TaskName 'RdpInstaller-ConfigureAccess' -Confirm:$false -ErrorAction SilentlyContinue
+    }
+}
+
+function Register-RdpAccessTask {
+    param([string]$Name, [string]$WorkerPath, [string]$Mode)
+    $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument (
+        '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' + $WorkerPath + '" -' + $Mode
+    )
+    $triggers = @(
+        (New-ScheduledTaskTrigger -AtStartup)
+        (New-ScheduledTaskTrigger -AtLogOn)
+        (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 1) -RepetitionDuration (New-TimeSpan -Days 7))
+    )
+    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 20)
+    Register-ScheduledTask -TaskName $Name -Action $action -Trigger $triggers -Settings $settings -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+    Start-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue
+}
+
+function Register-RdpAccessTasks {
+    param($Configuration, [string]$WorkerPath)
+    try {
+        if ($Configuration.notifyTicket) {
+            Register-RdpAccessTask 'RdpInstaller-NotifyReady' $WorkerPath 'Notify'
+        }
+    } finally {
+        if ($Configuration.enableSsh) {
+            Register-RdpAccessTask 'RdpInstaller-ConfigureAccess' $WorkerPath 'Worker'
+        }
     }
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
     $ErrorActionPreference = 'Stop'
+    $ProgressPreference = 'SilentlyContinue'
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $directory = Join-Path $env:ProgramData 'RdpInstaller\Access'
     $configPath = Join-Path $directory 'configuration.json'
     try {
-        if ($Worker) {
+        if ($Worker -or $Notify) {
             $configuration = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
-            Start-Transcript -Path (Join-Path $directory 'access.log') -Append | Out-Null
-            try { Invoke-RdpAccessWorker -Configuration $configuration -Directory $directory }
+            $logName = if ($Notify) { 'notification.log' } else { 'access.log' }
+            Start-Transcript -Path (Join-Path $directory $logName) -Append | Out-Null
+            try {
+                if ($Notify) { Invoke-RdpNotificationWorker -Configuration $configuration -Directory $directory }
+                else { Invoke-RdpAccessWorker -Configuration $configuration -Directory $directory }
+            }
             finally { Stop-Transcript | Out-Null }
         } else {
             $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -210,15 +262,7 @@ if ($MyInvocation.InvocationName -ne '.') {
             if ([IO.Path]::GetFullPath($PSCommandPath) -ne [IO.Path]::GetFullPath($workerPath)) {
                 Copy-Item -LiteralPath $PSCommandPath -Destination $workerPath -Force
             }
-            $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument (
-                '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' + $workerPath + '" -Worker'
-            )
-            $triggers = @(
-                (New-ScheduledTaskTrigger -AtStartup)
-                (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 2) -RepetitionDuration (New-TimeSpan -Days 7))
-            )
-            $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 20)
-            Register-ScheduledTask -TaskName 'RdpInstaller-ConfigureAccess' -Action $action -Trigger $triggers -Settings $settings -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+            Register-RdpAccessTasks -Configuration $RdpAccessConfiguration -WorkerPath $workerPath
             Write-Output 'Konfigurasi akses dijadwalkan setelah setup Windows selesai.'
         }
     } catch {

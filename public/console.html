@@ -780,8 +780,8 @@
       if (sessionData.developerTools?.length) {
         const toolsNote = document.createElement('div');
         toolsNote.className = 'rdp-note';
-        toolsNote.textContent = 'Developer tools saat login RDP pertama: ' + developerTools.labels(sessionData.developerTools).join(', ') +
-          '. Buka “Status developer tools” di desktop Windows untuk melihat hasil tiap paket.';
+        toolsNote.textContent = 'Developer tools yang dipilih: ' + developerTools.labels(sessionData.developerTools).join(', ') +
+          '. Pemasangan bisa berlanjut setelah login. Buka “Status developer tools” di desktop untuk melihat progres tiap paket.';
         document.getElementById('rdpCard').appendChild(toolsNote);
       }
 
