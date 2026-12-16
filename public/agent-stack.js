@@ -69,7 +69,52 @@ const agentStackForm = (() => {
     field('sharedTunnelHelp').hidden = !enabled || tunnels !== 2;
     field('tunnelDnsHelp').hidden = !enabled || tunnels === 0;
   }
+  function isUpCloud() {
+    return typeof document?.querySelector === 'function'
+      ? document.querySelector('input[name="vpsProvider"]:checked')?.value === 'upcloud'
+      : false;
+  }
+
+  function handleProviderChange() {
+    const upcloud = isUpCloud();
+    const notice = document.getElementById('upcloudNotice');
+    if (notice) notice.style.display = upcloud ? 'block' : 'none';
+    const sniOptions = document.getElementById('upcloudSniOptions');
+    if (sniOptions) sniOptions.style.display = upcloud ? 'block' : 'none';
+    if (upcloud) {
+      if (field('webuiPort') && (field('webuiPort').value === '8787' || !field('webuiPort').value)) {
+        field('webuiPort').value = '443';
+      }
+      if (field('webuiDirect')) field('webuiDirect').checked = true;
+      if (field('dashboardPort') && (field('dashboardPort').value === '9119' || !field('dashboardPort').value)) {
+        field('dashboardPort').value = '443';
+      }
+      if (field('dashboardDirect')) field('dashboardDirect').checked = true;
+    } else {
+      if (field('webuiPort') && field('webuiPort').value === '443') {
+        field('webuiPort').value = '8787';
+      }
+      if (field('dashboardPort') && field('dashboardPort').value === '443') {
+        field('dashboardPort').value = '9119';
+      }
+    }
+    update();
+  }
+
   ['enableAgentStack','dashboardDirect','dashboardTunnel','webuiDirect','webuiTunnel'].forEach(id => field(id).addEventListener('change', update));
+  if (typeof document?.querySelectorAll === 'function') {
+    document.querySelectorAll('input[name="vpsProvider"]').forEach(el => el.addEventListener('change', handleProviderChange));
+  }
+  ['dashboardTunnel', 'webuiTunnel'].forEach(id => {
+    const el = field(id);
+    if (el) {
+      el.addEventListener('click', () => {
+        if (isUpCloud() && typeof showToast === 'function') {
+          showToast('Firewall UpCloud Free Trial memblokir Cloudflare Tunnel (port 7844). Gunakan Direct HTTPS (Port 443).');
+        }
+      });
+    }
+  });
   window.addEventListener('pageshow', update);
   update();
 
@@ -78,10 +123,11 @@ const agentStackForm = (() => {
     if (field('enableSsh').checked) ports.add(Number(field('windowsSshPort').value));
     const endpoints = apps.map(app => {
       const port = Number(field(app.prefix + 'Port').value);
-      if (!Number.isInteger(port) || port < 1 || port > 65535 || ports.has(port)) {
+      const isUpCloudShared = isUpCloud() && port === 443;
+      if (!Number.isInteger(port) || port < 1 || port > 65535 || (!isUpCloudShared && ports.has(port))) {
         throw Error('Gunakan port berbeda untuk Dashboard, WebUI, RDP dan SSH Windows.');
       }
-      ports.add(port);
+      if (!isUpCloudShared) ports.add(port);
       if (!field(app.prefix + 'Tunnel').checked) return {app,port,access:'direct'};
       const hostname = field(app.hostname).value.trim().toLowerCase();
       if (hostname.length > 253 || !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(hostname)) throw Error('Periksa hostname ' + app.name + '.');
@@ -90,6 +136,13 @@ const agentStackForm = (() => {
       const credentials = parseCredentials(input.value,app.name);
       return {app,port,access:'tunnel',hostname,credentials};
     });
+    if (isUpCloud()) {
+      for (const endpoint of endpoints) {
+        if (endpoint.access === 'tunnel') {
+          throw Error('Firewall UpCloud Free Trial memblokir outbound port 7844 (Cloudflare Tunnel). Gunakan mode IP VPS + port (HTTPS).');
+        }
+      }
+    }
     const tunnels = endpoints.filter(endpoint => endpoint.access === 'tunnel');
     if (tunnels.length && !tunnels.some(endpoint => endpoint.credentials)) throw Error('Tempel JSON kredensial tunnel Cloudflare atau pilih file .json.');
     if (tunnels.length === 2 && tunnels[0].hostname === tunnels[1].hostname) throw Error('Gunakan hostname berbeda untuk setiap aplikasi.');
@@ -146,6 +199,12 @@ const agentStackForm = (() => {
         result[app.prefix + 'Port'] = port;
         if (hostname) result[app.hostname] = hostname;
         if (credentials) result[app.credentials] = credentials;
+      }
+      if (isUpCloud()) {
+        const dashDomain = field('dashboardDomain')?.value?.trim();
+        const webDomain = field('webuiDomain')?.value?.trim();
+        if (dashDomain) result.dashboardHostname = dashDomain;
+        if (webDomain) result.webuiHostname = webDomain;
       }
       if (file) result.hermesUpload = await upload(file,connection,progress);
       return result;

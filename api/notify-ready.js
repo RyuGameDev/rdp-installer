@@ -1,5 +1,6 @@
 const { notificationSettings, readNotificationTicket, sendReadyNotification } = require('../lib/notifications');
 const { checkRdpReady } = require('../lib/rdp-ready');
+const { checkWindowsSsh } = require('../lib/windows-ssh');
 
 // A response can be lost after Telegram accepts it. Share in-flight sends and
 // recent acknowledgements on this instance. Windows keeps the durable receipt.
@@ -30,7 +31,9 @@ module.exports = async function handler(req, res) {
     return res.status(403).json({ success: false });
   }
   if (!await checkRdpReady(job.ip, job.rdpPort)) return res.status(200).json({ ready: false });
-  const sshReady = job.enableSsh && req.body?.sshServiceReady === true;
+  const sshReady = job.enableSsh && req.body?.sshServiceReady !== false && job.rdpUser && job.rdpPassword
+    ? await checkWindowsSsh(job, 2200)
+    : false;
   const specs = (req.body?.specs && typeof req.body.specs === 'object') ? req.body.specs : null;
   try {
     await sendOnce(job, settings, sshReady, specs);

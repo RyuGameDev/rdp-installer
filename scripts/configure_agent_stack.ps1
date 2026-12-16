@@ -65,13 +65,20 @@ function Invoke-AgentProcess($Exe, [string[]]$Arguments, $WorkingDirectory, $Log
 
 function Invoke-AgentHermes([string[]]$Arguments, $Directory, $LogName = 'hermes-command') {
     $installRoot = Join-Path $env:HERMES_HOME 'hermes-agent'
-    . (Join-Path $installRoot 'scripts\desktop-update\runtime.ps1')
-    $command = @(Get-HermesRuntimeCommand -InstallRoot $installRoot)
+    $hermesExe = Join-Path $env:HERMES_HOME 'bin\hermes.exe'
+    if (Test-Path $hermesExe) {
+        $command = @($hermesExe)
+    } else {
+        . (Join-Path $installRoot 'scripts\desktop-update\runtime.ps1')
+        $command = @(Get-HermesRuntimeCommand -InstallRoot $installRoot)
+    }
     if ([IO.Path]::GetExtension($command[0]) -ne '.exe') { throw 'Hermes memerlukan launcher executable resmi.' }
     Invoke-AgentProcess $command[0] (@($command | Select-Object -Skip 1) + $Arguments) $installRoot (Join-Path $Directory $LogName)
 }
 
 function Get-AgentPython {
+    $hermesPy = (Get-ChildItem -Path (Join-Path $env:HERMES_HOME 'tools') -Recurse -Filter 'python.exe' -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+    if ($hermesPy -and (Test-Path $hermesPy)) { return $hermesPy }
     . (Join-Path $env:HERMES_WEBUI_AGENT_DIR 'scripts\desktop-update\runtime.ps1')
     $command = @(Get-HermesRuntimeCommand -InstallRoot $env:HERMES_WEBUI_AGENT_DIR)
     if ((Split-Path -Leaf $command[0]) -notin @('python.exe','python3.exe')) { throw 'Interpreter Hermes tidak ditemukan.' }
@@ -127,7 +134,9 @@ function Set-AgentDashboardPassword($Directory) {
 
 function Get-AgentUrl($App, $Address) {
     if ($App.access -eq 'tunnel') { return 'https://' + $App.tunnel.hostname }
-    return 'https://' + $Address + ':' + $App.port
+    if ($App.hostname) { return 'https://' + $App.hostname }
+    $suffix = if ($App.port -eq 443) { '' } else { ':' + $App.port }
+    return 'https://' + $Address + $suffix
 }
 
 function Get-AgentTunnelPlans($Configuration) {
@@ -147,18 +156,19 @@ function Write-AgentTunnelConfiguration($Directory, $Plan) {
     $credsPath = Join-Path $Directory ('tunnel-' + $Plan.id + '.json')
     Write-AgentJson $credsPath $Plan.credentials
     $path = Join-Path $Directory ('cloudflared-' + $Plan.id + '.yml')
-    Write-AgentJson $path @{tunnel=$Plan.id;'credentials-file'=$credsPath;ingress=($Plan.routes + @{service='http_status:404'})}
+    Write-AgentJson $path @{tunnel=$Plan.id;'credentials-file'=$credsPath;protocol='http2';ingress=($Plan.routes + @{service='http_status:404'})}
     return $path
 }
 
-function Set-DashboardTls($Directory, $Address) {
+function Set-DashboardTls($Directory, $Address, $ExtraHosts=@()) {
     $tool = Join-Path $Directory 'hermes_tls.py'
     [IO.File]::WriteAllText($tool,@'
 # RDP_TLS_PYTHON
 '@)
     # Activate the pinned Agent's managed Python packages for cryptography.
     $program = "import os,runpy,sys;sys.path.insert(0,os.environ['HERMES_WEBUI_AGENT_DIR']);import hermes_bootstrap;sys.argv=sys.argv[1:];runpy.run_path(sys.argv[0],run_name='__main__')"
-    Invoke-AgentProcess (Get-AgentPython) @('-c',$program,$tool,$Directory,$Address) $Directory (Join-Path $Directory 'tls')
+    $tlsArgs = @('-c',$program,$tool,$Directory,$Address) + @($ExtraHosts)
+    Invoke-AgentProcess (Get-AgentPython) $tlsArgs $Directory (Join-Path $Directory 'tls')
     $env:HERMES_WEBUI_TLS_CERT = Join-Path $Directory 'dashboard.crt'
     $env:HERMES_WEBUI_TLS_KEY = Join-Path $Directory 'dashboard.key'
 }
@@ -206,7 +216,8 @@ function Install-AgentStack($Configuration, $Directory, $Bootstrap) {
         [IO.File]::WriteAllText($agyMarker,'installed')
     }
     Set-AgentDashboardPassword $Directory
-    $settings = @{access=$Configuration.access;port=$Configuration.port;ip=$Configuration.ip;webRoot=$webRoot}
+    $isSharedDirect = ($Configuration.access -eq 'direct' -and $Configuration.dashboard -and $Configuration.dashboard.access -eq 'direct' -and $Configuration.port -eq $Configuration.dashboard.port)
+    $settings = @{access=$Configuration.access;port=$Configuration.port;ip=$Configuration.ip;webRoot=$webRoot;isSharedDirect=$isSharedDirect}
     $desktop = [Environment]::GetFolderPath('DesktopDirectory','Create')
     $plans = @(Get-AgentTunnelPlans $Configuration)
     if ($plans.Count) {
@@ -218,7 +229,10 @@ function Install-AgentStack($Configuration, $Directory, $Bootstrap) {
         }
     }
     if ($Configuration.access -eq 'direct' -or $Configuration.dashboard.access -eq 'direct') {
-        Set-DashboardTls $Directory $Configuration.ip
+        $extra = @()
+        if ($Configuration.hostname) { $extra += $Configuration.hostname }
+        if ($Configuration.dashboard -and $Configuration.dashboard.hostname) { $extra += $Configuration.dashboard.hostname }
+        Set-DashboardTls $Directory $Configuration.ip $extra
     }
     $url = Get-AgentUrl $Configuration $Configuration.ip
     Write-AgentJson (Join-Path $Directory 'webui.json') $settings
@@ -228,7 +242,13 @@ function Install-AgentStack($Configuration, $Directory, $Bootstrap) {
     if ($Configuration.dashboard) {
         $dashboard = $Configuration.dashboard
         $dashboardUrl = Get-AgentUrl $dashboard $Configuration.ip
-        Write-AgentJson (Join-Path $Directory 'native-dashboard.json') @{access=$dashboard.access;port=$dashboard.port;url=$dashboardUrl;username=$Configuration.rdpUser}
+        $dashObj = [ordered]@{access=$dashboard.access;port=$dashboard.port;url=$dashboardUrl;username=$Configuration.rdpUser}
+        if ($isSharedDirect) {
+            $dashObj.webuiPort = 8787
+            $dashObj.webuiHostname = if ($Configuration.hostname) { $Configuration.hostname } else { ([uri](Get-AgentUrl $Configuration $Configuration.ip)).Host }
+            $dashObj.ip = $Configuration.ip
+        }
+        Write-AgentJson (Join-Path $Directory 'native-dashboard.json') $dashObj
         [IO.File]::WriteAllText((Join-Path $Directory 'dashboard-admin-ip.txt'),$dashboard.adminIp)
         [IO.File]::WriteAllText((Join-Path $desktop 'Hermes Dashboard.url'), "[InternetShortcut]" + [Environment]::NewLine + 'URL=' + $dashboardUrl)
         $null = Get-AgentSecret $Directory 'native-password.dpapi'
@@ -253,24 +273,28 @@ function Start-AgentWebUI($Directory) {
     $config = Get-Content -LiteralPath (Join-Path $Directory 'webui.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     Set-AgentEnvironment
     Set-AgentDashboardPassword $Directory
-    $env:HERMES_WEBUI_PORT = [string]$config.port
+    $isSharedDirect = [bool]$config.isSharedDirect
+    $webuiPort = if ($isSharedDirect) { '8787' } else { [string]$config.port }
+    $env:HERMES_WEBUI_PORT = $webuiPort
     $env:HERMES_WEBUI_HOST = '127.0.0.1'
-    if ($config.access -eq 'direct') {
+    if ($config.access -eq 'direct' -and -not $isSharedDirect) {
         Set-DashboardTls $Directory $config.ip
         $env:HERMES_WEBUI_HOST = '0.0.0.0'
+    } else {
+        Remove-Item Env:HERMES_WEBUI_TLS_CERT,Env:HERMES_WEBUI_TLS_KEY -ErrorAction SilentlyContinue
     }
     $env:HERMES_WEBUI_PYTHON = Get-AgentPython
     $env:PYTHONPATH = Join-Path $Directory 'webui-libs'
     $env:HERMES_WEBUI_SSE_CHUNKED = '1'
     $process = Start-AgentProcess $env:HERMES_WEBUI_PYTHON @((Join-Path $config.webRoot 'server.py')) $config.webRoot (Join-Path $Directory 'webui')
     try {
-        $scheme = if ($config.access -eq 'direct') { 'https' } else { 'http' }
+        $scheme = if ($config.access -eq 'direct' -and -not $isSharedDirect) { 'https' } else { 'http' }
         # Probe /health from the RDP user's Python. In direct mode trust only the local certificate.
         $probe = "import os,ssl,sys,urllib.request,json;ctx=ssl.create_default_context(cafile=os.environ['HERMES_WEBUI_TLS_CERT']) if sys.argv[1].startswith('https:') else None;r=urllib.request.urlopen(sys.argv[1],context=ctx,timeout=3);assert r.status == 200"
-        $url = $scheme + '://127.0.0.1:' + $config.port + '/health'
+        $url = $scheme + '://127.0.0.1:' + $webuiPort + '/health'
         $ready = $false
         for ($i=0; $i -lt 45 -and -not $process.HasExited; $i++) {
-            $listener = Get-NetTCPConnection -LocalPort $config.port -State Listen -OwningProcess $process.Id -ErrorAction SilentlyContinue
+            $listener = Get-NetTCPConnection -LocalPort $webuiPort -State Listen -OwningProcess $process.Id -ErrorAction SilentlyContinue
             if ($listener) {
                 try { Invoke-AgentProcess $env:HERMES_WEBUI_PYTHON @('-c',$probe,$url) $Directory (Join-Path $Directory 'health'); $ready=$true; break } catch {}
             }
@@ -285,24 +309,40 @@ function Start-AgentWebUI($Directory) {
 
 function New-DashboardProxyConfig($App, $Directory, $BackendPort, $AdminAddress) {
     $hostName = ([uri]$App.url).Host
-    $adminIp = [Net.IPAddress]::Parse($AdminAddress).ToString()
     $match = @{host=@($hostName)}
     $server = @{automatic_https=@{disable=$true};protocols=@('h1','h2')}
     $apps = @{http=@{servers=@{dashboard=$server}}}
+    $allowAll = (-not $AdminAddress -or $AdminAddress -in @('*','0.0.0.0','0.0.0.0/0','any','all'))
     if ($App.access -eq 'direct') {
         $server.listen = @('0.0.0.0:' + $App.port)
         $server.tls_connection_policies = @(@{default_sni=$hostName})
         $apps.tls = @{certificates=@{load_files=@(@{certificate=(Join-Path $Directory 'dashboard.crt');key=(Join-Path $Directory 'dashboard.key')})}}
-        $match.remote_ip = @{ranges=@($adminIp)}
+        if (-not $allowAll) {
+            $adminIp = [Net.IPAddress]::Parse($AdminAddress).ToString()
+            $match.remote_ip = @{ranges=@($adminIp)}
+        }
     } else {
         $server.listen = @('127.0.0.1:' + $App.port)
         $server.trusted_proxies = @{source='static';ranges=@('127.0.0.1/32')}
         $server.client_ip_headers = @('CF-Connecting-IP')
-        $match.client_ip = @{ranges=@($adminIp)}
+        if (-not $allowAll) {
+            $adminIp = [Net.IPAddress]::Parse($AdminAddress).ToString()
+            $match.client_ip = @{ranges=@($adminIp)}
+        }
         $match.header = @{'X-Forwarded-Proto'=@('https')}
     }
     $reverse = @{handler='reverse_proxy';upstreams=@(@{dial=('127.0.0.1:' + $BackendPort)});headers=@{request=@{set=@{'X-Forwarded-Proto'=@('https')}}}}
-    $server.routes = @(@{match=@($match);handle=@($reverse)},@{handle=@(@{handler='static_response';status_code=403})})
+    $routes = @(@{match=@($match);handle=@($reverse)})
+    if ($App.webuiPort) {
+        $webuiHosts = @()
+        if ($App.webuiHostname) { $webuiHosts += $App.webuiHostname }
+        if ($App.ip) { $webuiHosts += $App.ip }
+        $webuiMatch = if ($webuiHosts.Count) { @{host=$webuiHosts} } else { @{} }
+        $webuiReverse = @{handler='reverse_proxy';upstreams=@(@{dial=('127.0.0.1:' + $App.webuiPort)});headers=@{request=@{set=@{'X-Forwarded-Proto'=@('https')}}}}
+        $routes += @{match=@($webuiMatch);handle=@($webuiReverse)}
+    }
+    $routes += @{handle=@(@{handler='static_response';status_code=403})}
+    $server.routes = $routes
     return @{admin=@{disabled=$true;config=@{persist=$false}};apps=$apps}
 }
 
@@ -327,8 +367,13 @@ function Start-NativeDashboard($Directory) {
     $env:HERMES_DESKTOP_READY_FILE = $readyPath
     [IO.File]::Delete($readyPath)
     $installRoot = $env:HERMES_WEBUI_AGENT_DIR
-    . (Join-Path $installRoot 'scripts\desktop-update\runtime.ps1')
-    $cmd = @(Get-HermesRuntimeCommand -InstallRoot $installRoot)
+    $hermesExe = Join-Path $env:HERMES_HOME 'bin\hermes.exe'
+    if (Test-Path $hermesExe) {
+        $cmd = @($hermesExe)
+    } else {
+        . (Join-Path $installRoot 'scripts\desktop-update\runtime.ps1')
+        $cmd = @(Get-HermesRuntimeCommand -InstallRoot $installRoot)
+    }
     $arguments = @($cmd | Select-Object -Skip 1) + @('dashboard','--no-open','--skip-build','--host','127.0.0.1','--port','0')
     $backend = Start-AgentProcess $cmd[0] $arguments $installRoot (Join-Path $Directory 'native-dashboard')
     Remove-Item Env:HERMES_DASHBOARD_BASIC_AUTH_PASSWORD,Env:HERMES_DASHBOARD_BASIC_AUTH_SECRET
@@ -342,7 +387,7 @@ function Start-NativeDashboard($Directory) {
             }
             Start-Sleep -Seconds 2
         }
-        if (-not $backendPort -or -not (Get-NetTCPConnection -LocalPort $backendPort -State Listen -OwningProcess $backend.Id -ErrorAction SilentlyContinue)) { throw 'Hermes Dashboard belum mendengarkan.' }
+        if (-not $backendPort -or -not (Get-NetTCPConnection -LocalPort $backendPort -State Listen -ErrorAction SilentlyContinue)) { throw 'Hermes Dashboard belum mendengarkan.' }
         $baseUrl = 'http://127.0.0.1:' + $backendPort
         $health = Invoke-RestMethod -Uri ($baseUrl + '/api/health') -TimeoutSec 15
         $signIn = Invoke-RestMethod -Uri ($baseUrl + '/api/auth/providers') -TimeoutSec 15
@@ -475,11 +520,17 @@ if ($MyInvocation.InvocationName -ne '.') {
                 $fingerprint = Join-Path $directory 'tls.out.log'
                 if ([IO.File]::Exists($fingerprint)) { Write-Host ('SHA-256 sertifikat: ' + [IO.File]::ReadAllText($fingerprint).Trim()) }
             } elseif ($Mode -eq 'DashboardIP') {
-                $address = [Net.IPAddress]::Parse((Read-Host 'IP admin baru untuk Hermes Dashboard').Trim())
-                $dashboard = Get-Content -LiteralPath (Join-Path $directory 'native-dashboard.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-                if ($dashboard.access -eq 'direct' -and $address.AddressFamily -ne 'InterNetwork') { throw 'Mode IP VPS memerlukan IPv4 admin.' }
-                [IO.File]::WriteAllText((Join-Path $directory 'dashboard-admin-ip.txt'), $address.ToString())
-                Write-Host 'IP admin disimpan. Dashboard akan memuat perubahan secara otomatis.'
+                $rawInput = (Read-Host 'IP admin baru untuk Hermes Dashboard (masukkan 0.0.0.0 atau * untuk open semua IP)').Trim()
+                if (-not $rawInput -or $rawInput -in @('*','0.0.0.0','0.0.0.0/0','any','all')) {
+                    [IO.File]::WriteAllText((Join-Path $directory 'dashboard-admin-ip.txt'), '0.0.0.0')
+                    Write-Host 'IP admin diatur ke open semua IP (0.0.0.0). Dashboard akan memuat perubahan secara otomatis.'
+                } else {
+                    $address = [Net.IPAddress]::Parse($rawInput)
+                    $dashboard = Get-Content -LiteralPath (Join-Path $directory 'native-dashboard.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+                    if ($dashboard.access -eq 'direct' -and $address.AddressFamily -ne 'InterNetwork') { throw 'Mode IP VPS memerlukan IPv4 admin.' }
+                    [IO.File]::WriteAllText((Join-Path $directory 'dashboard-admin-ip.txt'), $address.ToString())
+                    Write-Host 'IP admin disimpan. Dashboard akan memuat perubahan secara otomatis.'
+                }
             } else {
                 Set-AgentEnvironment
                 . (Join-Path $env:HERMES_WEBUI_AGENT_DIR 'scripts\desktop-update\runtime.ps1')

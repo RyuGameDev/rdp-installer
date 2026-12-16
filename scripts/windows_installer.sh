@@ -40,6 +40,7 @@ ENABLE_GPU=""
 DISABLE_WINDOWS_UPDATE=false
 DISABLE_CRASH_REBOOT=false
 AUTO_CONFIRM=false
+IS_UPCLOUD=false
 
 while [[ "$#" -gt 0 ]]; do
     case $1 in
@@ -50,6 +51,7 @@ while [[ "$#" -gt 0 ]]; do
         --port|--rdp-port) TARGET_PORT="$2"; shift ;;
         --gpu|--enable-gpu) ENABLE_GPU=true ;;
         --no-gpu) ENABLE_GPU=false ;;
+        --upcloud) IS_UPCLOUD=true ;;
         --disable-windows-update) DISABLE_WINDOWS_UPDATE=true ;;
         --disable-crash-reboot) DISABLE_CRASH_REBOOT=true ;;
         -y|--yes) AUTO_CONFIRM=true ;;
@@ -62,6 +64,7 @@ while [[ "$#" -gt 0 ]]; do
             echo "  --port <port>       Windows RDP Port (Default: 3389)"
             echo "  --gpu               Siapkan Chrome ANGLE / D3D11 WARP"
             echo "  --no-gpu            Jangan konfigurasi Chrome WARP"
+            echo "  --upcloud           Optimasi khusus UpCloud Free Trial (Direct HTTPS 443)"
             echo "  --disable-windows-update  Matikan Windows Update otomatis (update manual diperlukan)"
             echo "  --disable-crash-reboot    Matikan restart setelah BSOD (pemulihan manual)"
             echo "  -y, --yes           Langsung install tanpa prompt konfirmasi"
@@ -179,6 +182,7 @@ echo -e "RDP Port   : ${BOLD}$TARGET_PORT${NC}"
 echo -e "SSH Port   : 22"
 echo -e "IP VPS     : ${BOLD}${YELLOW}$IP_VPS${NC}"
 echo -e "Auto GPU   : ${BOLD}$([ "$ENABLE_GPU" = true ] && echo -e "${GREEN}Aktif (Chrome ANGLE/WARP)${NC}" || echo "Nonaktif")${NC}"
+echo -e "Provider   : ${BOLD}$([ "$IS_UPCLOUD" = true ] && echo -e "${YELLOW}UpCloud (Khusus Free Trial)${NC}" || echo "Standard VPS")${NC}"
 echo -e "${CYAN}=====================================${NC}"
 echo "Update otomatis : $([ "$DISABLE_WINDOWS_UPDATE" = true ] && echo Dinonaktifkan || echo Bawaan)"
 echo "Restart crash   : $([ "$DISABLE_CRASH_REBOOT" = true ] && echo Dinonaktifkan || echo Bawaan)"

@@ -143,25 +143,16 @@ Notifikasi status instalasi memakai satu bot dan chat admin di environment backe
 ```dotenv
 TELEGRAM_BOT_TOKEN=
 TELEGRAM_CHAT_ID=
-TELEGRAM_ADMIN_RDPS=[]
 PUBLIC_BASE_URL=https://rdp-installer.vercel.app
 ```
 
 `TELEGRAM_CHAT_ID` berupa ID numerik chat pribadi/grup. Admin perlu membuka percakapan dengan bot terlebih dahulu, atau menambahkan bot ke grup tujuan. Jangan memasukkan token ke Git; `.env` sudah diabaikan. Pada Vercel, isi variabel yang sama di **Project Settings → Environment Variables → Production**, kemudian redeploy. File `.env` lokal tidak ikut dipush. `PUBLIC_BASE_URL` harus menunjuk origin HTTPS publik backend itu sendiri; Vercel juga dapat memakai domain production yang disediakannya.
 
-Jika token dan ID chat kosong, notifikasi admin nonaktif. Jika hanya salah satu diisi atau formatnya salah, peluncuran ditolak sebelum VPS diubah.
+Jika token dan ID chat kosong, notifikasi admin nonaktif. Jika hanya salah satu diisi atau formatnya salah, peluncuran ditolak sebelum VPS diubah. API tidak menerima pilihan bot/penerima dari form.
 
-Windows menerima tiket status terenkripsi yang berlaku tujuh hari. Backend memeriksa koneksi RDP dari luar VPS. Notifikasi admin memuat OS, spesifikasi dan ID instalasi. Alamat VPS disertakan bila pengguna memilih password RDP sendiri. Form memakai default publik `ryudev`, yang bisa diganti atau diacak sebelum deploy. Kredensial login muncul di console pengguna setelah RDP siap.
+Windows menerima tiket terenkripsi yang berlaku tujuh hari. Token bot dan Chat ID tidak dikirim ke VPS atau browser. Setelah setup Windows selesai, tugas mengirim tiket ke `/api/notify-ready`; backend memeriksa RDP dari luar VPS sebelum mengirim pesan berisi `Host`, `Username`, `Password`, `OS`, `Spesifikasi`, dan `ID instalasi` ke chat admin. Jika SSH diaktifkan dan layanan sudah berjalan, backend juga memverifikasi login SSH dengan akun yang sama dan menyebutkan bila SSH belum terverifikasi. Tugas ini tetap bekerja walau tab web ditutup atau VPS restart.
 
-Untuk VPS milik admin, isi `TELEGRAM_ADMIN_RDPS` di backend dengan profil login milik sendiri. Contoh nilai JSON untuk satu VPS:
-
-```json
-[{"chatId":"123456","ip":"192.0.2.10","port":3389,"user":"Admin","password":"contoh-ganti-ini"}]
-```
-
-Saat IP, port, username Windows dan password cocok, pesan **RDP siap** yang sama memuat `hostname`, `port`, `user`, dan `pass` pada baris masing-masing. Kolom `hostname` berisi IP publik VPS. Nilai login berasal dari profil admin. Gunakan ID chat pribadi yang sama dengan `TELEGRAM_CHAT_ID`. Perubahan profil berlaku untuk instalasi baru. Menghapus profil juga menghentikan penyertaan detail login untuk tiket yang menunggu. Pada Vercel, simpan JSON di environment Production sebagai variabel sensitif.
-
-Tanda terima tersimpan di VPS agar kiriman yang sudah dikonfirmasi tidak diulang pada boot berikutnya. Jika respons jaringan hilang sesudah Telegram menerima pesan, pesan duplikat mungkin muncul dengan ID instalasi yang sama. Rotasi token bot membatalkan tiket lama.
+Tanda terima tersimpan di VPS agar kiriman yang sudah dikonfirmasi tidak diulang pada boot berikutnya. Jika respons jaringan hilang sesudah Telegram menerima pesan, pesan duplikat dengan ID instalasi yang sama diredam selama proses instance masih berjalan. Rotasi token bot membatalkan tiket lama. Bot API tidak memberikan enkripsi end-to-end untuk pesan kredensial; batasi akses ke chat admin.
 
 ## Hermes Dashboard dan Hermes WebUI di Windows
 

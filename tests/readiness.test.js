@@ -54,17 +54,17 @@ test('defaults and explicit opt-outs apply equally to backend requests; reject s
   assert.equal(shellQuote("x'$(whoami)`test`"), "'x'\\''$(whoami)`test`'");
 });
 
-test('notification ticket is authenticated, expires and contains no credentials', () => {
+test('notification ticket is authenticated, expires, hides the password, and uses only server configuration', () => {
   const env = { TELEGRAM_BOT_TOKEN:'123456:abcdefghijklmnopqrstuvwxyz_123', TELEGRAM_CHAT_ID:'-10012345', PUBLIC_BASE_URL:'https://example.test' };
   const settings = notificationSettings(env);
   const notification = createNotification(normalizeInstall(body), env);
   assert.equal(notification.notifyUrl,'https://example.test/api/notify-ready');
   assert.doesNotMatch(notification.notifyTicket,/testing!123|RyuTest|abcdefghijklmnopqrstuvwxyz/);
   const job = readNotificationTicket(notification.notifyTicket,settings);
-  assert.equal(job.rdpPassword,undefined);
-  assert.equal(job.rdpUser,undefined);
-  assert.equal(job.includeHost,true);
-  assert.equal(readNotificationTicket(createNotification({...body,rdpPassword:'ryudev'},env).notifyTicket,settings).includeHost,false);
+  assert.equal(job.rdpPassword,body.rdpPassword);
+  assert.equal(job.rdpUser,body.rdpUser);
+  const defaultJob = readNotificationTicket(createNotification(normalizeInstall({...body,rdpPassword:'ryudev'}),env).notifyTicket,settings);
+  assert.equal(defaultJob.rdpPassword,'ryudev');
   const data = Buffer.from(notification.notifyTicket,'base64url');
   data[30] ^= 1;
   assert.throws(() => readNotificationTicket(data.toString('base64url'),settings));
@@ -77,24 +77,27 @@ test('notification ticket is authenticated, expires and contains no credentials'
 });
 
 test('Telegram callback rejects invalid tickets and waits for verified RDP before sending', async () => {
-  let valid = false, ready = false, sends = 0, probes = 0;
+  let valid = false, ready = false, sends = 0, probes = 0, sshProbes = 0, lastSsh = null, currentId = 'fixture-id';
   const handler = load('api/notify-ready.js', {
     '../lib/notifications': {
-      notificationSettings:()=>({}), readNotificationTicket:()=>{if(!valid)throw Error();return {...body,id:'fixture-id',enableSsh:true};},
-      sendReadyNotification:async()=>{sends++;}
+      notificationSettings:()=>({}), readNotificationTicket:()=>{if(!valid)throw Error();return {...body,id:currentId,enableSsh:true};},
+      sendReadyNotification:async(_job,_settings,sshReady)=>{sends++; lastSsh=sshReady;}
     },
     '../lib/rdp-ready':{checkRdpReady:async()=>{probes++;return ready;}},
-    '../lib/windows-ssh':{checkWindowsSsh:async()=>false}
+    '../lib/windows-ssh':{checkWindowsSsh:async()=>{sshProbes++;return true;}}
   });
   let res=response();
   await handler({method:'POST',body:{ticket:'bad'}},res);
   assert.equal(res.code,403); assert.equal(probes,0); assert.equal(sends,0);
   valid=true;
   res=response(); await handler({method:'POST',body:{ticket:'valid'}},res);
-  assert.equal(res.data.ready,false); assert.equal(sends,0);
+  assert.equal(res.data.ready,false); assert.equal(sends,0); assert.equal(sshProbes,0);
   ready=true;
-  res=response(); await handler({method:'POST',body:{ticket:'valid'}},res);
-  assert.equal(res.data.sent,true); assert.equal(sends,1);
+  res=response(); await handler({method:'POST',body:{ticket:'valid',sshServiceReady:false}},res);
+  assert.equal(res.data.sent,true); assert.equal(sends,1); assert.equal(sshProbes,0); assert.equal(lastSsh,false);
+  currentId='fixture-ssh-id';
+  res=response(); await handler({method:'POST',body:{ticket:'valid-ssh'}},res);
+  assert.equal(res.data.sent,true); assert.equal(sends,2); assert.equal(sshProbes,1); assert.equal(lastSsh,true);
   assert.doesNotMatch(JSON.stringify(res),/testing!123|RyuTest/);
 });
 
@@ -130,63 +133,44 @@ test('concurrent or repeated callbacks share a send, and a failed send can retry
   assert.equal(sends, 3);
 });
 
-test('admin notification contains status without user credentials, even for an old ticket', async () => {
+test('Telegram sends credentials only to the configured chat and does not expose upstream failures', async () => {
   let request;
+  let telegramOk = true;
   const notifications = load('lib/notifications.js',{},{
-    AbortSignal, fetch:async(url,options)=>{request={url,body:JSON.parse(options.body)};return {ok:true,json:async()=>({ok:true})};}
+    AbortSignal, fetch:async(url,options)=>{request={url,body:JSON.parse(options.body)};return {ok:telegramOk,json:async()=>({ok:telegramOk,description:'secret'})};}
   });
-  await notifications.sendReadyNotification({...body,includeHost:true,rdpPort:3390,id:'test-id',enableSsh:true,windowsSshPort:2222,osName:'Windows 10 Pro (Original)'},
+  await notifications.sendReadyNotification({...body,rdpPort:3390,id:'test-id',enableSsh:true,windowsSshPort:2222,osName:'Windows 10 Pro (Original)'},
     {botToken:'token-from-server',chatId:'fixed-admin'},true,{cpu:'4 vCPU',ram:'8 GB RAM',disk:'80 GB'});
   assert.equal(request.body.chat_id,'fixed-admin');
   assert.match(request.body.text,/RDP siap di:/);
   assert.match(request.body.text,/OS: Windows 10 Pro \(Original\)/);
   assert.match(request.body.text,/Spesifikasi: CPU: 4 vCPU \| RAM: 8 GB RAM \| Storage: 80 GB/);
-  assert.match(request.body.text,/^hostname: 192\.0\.2\.10\nport: 3390$/m);
-  assert.doesNotMatch(request.body.text,/testing!123|RyuTest|password|username|private key|^(user|pass):/im);
+  assert.match(request.body.text,/^Host: 192\.0\.2\.10:3390\nUsername: RyuTest\nPassword: testing!123$/m);
+  assert.match(request.body.text,/SSH: 192\.0\.2\.10:2222 \(akun dan password sama dengan RDP\)/);
+  assert.ok(request.body.text.endsWith('ID instalasi: test-id'));
   assert.equal(request.body.protect_content,true);
-  await notifications.sendReadyNotification({...body,id:'test-id',rdpPort:3390}, {botToken:'test',chatId:'fixed-admin'},false);
-  assert.doesNotMatch(request.body.text,/192\.0\.2\.10|ryudev/i);
-  assert.match(request.body.text,/test-id/);
-});
 
-test('the same ready message includes the private admin profile only for its exact installation and recipient', async () => {
-  let sent;
-  const notifications = load('lib/notifications.js', {}, {
-    AbortSignal, fetch: async (_, request) => {
-      sent = JSON.parse(request.body);
-      return {ok:true, json:async () => ({ok:true})};
-    }
-  });
-  const profile = {chatId:'123456', ip:body.ip, port:3389, user:'RyuTest', password:'ryudev'};
-  const env = {TELEGRAM_CHAT_ID:profile.chatId, TELEGRAM_BOT_TOKEN:'123456:abcdefghijklmnopqrstuvwxyz_123',
-    PUBLIC_BASE_URL:'https://example.test', TELEGRAM_ADMIN_RDPS:JSON.stringify([profile])};
-  const install = {...normalizeInstall(body), rdpUser:'ryutest', rdpPassword:profile.password, osName:'Windows 11 Pro'};
+  await notifications.sendReadyNotification({...body,rdpPassword:'ryudev',rdpPort:3389,id:'default-id',enableSsh:true,windowsSshPort:22},
+    {botToken:'token-from-server',chatId:'fixed-admin'},false);
+  assert.match(request.body.text,/^RDP siap di:\nHost: 192\.0\.2\.10:3389\nUsername: RyuTest\nPassword: ryudev$/m);
+  assert.match(request.body.text,/SSH: belum terverifikasi; periksa konfigurasi melalui RDP\./);
+
+  const env = {TELEGRAM_BOT_TOKEN:'123456:abcdefghijklmnopqrstuvwxyz_123',TELEGRAM_CHAT_ID:'12345678',PUBLIC_BASE_URL:'https://example.test'};
   const settings = notifications.notificationSettings(env);
-  const ticket = (options, environment = env) => notifications.createNotification(options, environment).notifyTicket;
-  const job = notifications.readNotificationTicket(ticket(install), settings);
-  assert.ok(job.profileTag);
-  assert.doesNotMatch(JSON.stringify(job), /ryutest|ryudev/i);
-  await notifications.sendReadyNotification(job, settings, false);
-  assert.match(sent.text, /RDP siap di:\nOS: Windows 11 Pro/);
-  assert.match(sent.text, /^hostname: 192\.0\.2\.10\nport: 3389\nuser: RyuTest\npass: ryudev$/m);
-  assert.match(sent.text, /SSH: belum terverifikasi saat RDP siap\./);
-  assert.ok(sent.text.endsWith('ID instalasi: ' + job.id));
-  assert.equal(sent.chat_id, profile.chatId);
-  assert.equal(sent.protect_content, true);
-  assert.equal(sent.reply_markup, undefined);
-  for (const change of [{ip:'192.0.2.12'}, {rdpPort:3390}, {rdpUser:'Another'}, {rdpPassword:'different'}]) {
-    const other = notifications.readNotificationTicket(ticket({...install, ...change}), settings);
-    assert.equal(other.profileTag, undefined);
-    await notifications.sendReadyNotification(other, settings, false);
-    assert.doesNotMatch(sent.text, /^(user(name)?|pass(word)?):/im);
-    if (!change.rdpPassword) assert.doesNotMatch(sent.text, /^(host(name)?|port):/im);
-  }
-  for (const change of [{TELEGRAM_ADMIN_RDPS:'[]'}, {TELEGRAM_CHAT_ID:'99999'}, {TELEGRAM_CHAT_ID:'-123456'},
-    {TELEGRAM_ADMIN_RDPS:JSON.stringify([{...profile,password:'rotated'}])}]) {
-    await notifications.sendReadyNotification(job, notifications.notificationSettings({...env, ...change}), false);
-    assert.doesNotMatch(sent.text, /^(user(name)?|pass(word)?|host(name)?|port):/im);
-  }
-  assert.throws(() => notifications.notificationSettings({...env, TELEGRAM_ADMIN_RDPS:'bad JSON'}), /TELEGRAM_ADMIN_RDPS/);
+  const upcloudTicket = notifications.createNotification({
+    ...normalizeInstall({...body,rdpPassword:'ryudev',vpsProvider:'upcloud',enableAgentStack:true,dashboardAccess:'direct',dashboardAdminIp:'198.51.100.7',webuiAccess:'direct'}),
+    chatId:'999999', botToken:'attacker', osName:'Windows 11 Pro'
+  }, env).notifyTicket;
+  const upcloudJob = notifications.readNotificationTicket(upcloudTicket, settings);
+  await notifications.sendReadyNotification(upcloudJob, settings, false);
+  assert.equal(request.body.chat_id, '12345678');
+  assert.match(request.body.text, /Provider: UpCloud \(Khusus Free Trial\)/);
+  assert.match(request.body.text, /Host: 192\.0\.2\.10:3389\nUsername: RyuTest\nPassword: ryudev/);
+  assert.match(request.body.text, /Hermes WebUI: https:\/\/chat\.192\.0\.2\.10\.nip\.io/);
+  assert.match(request.body.text, /Hermes Dashboard: https:\/\/dash\.192\.0\.2\.10\.nip\.io/);
+
+  telegramOk = false;
+  await assert.rejects(() => notifications.sendReadyNotification(upcloudJob, settings, false), /^Error: Notification unavailable$/);
 });
 
 test('poll API forwards safe summaries, never infers ready from elapsed time, and requires TLS readiness', async () => {
@@ -210,40 +194,6 @@ test('poll API forwards safe summaries, never infers ready from elapsed time, an
   ready=true;
   res=response(); await handler({method:'POST',body:{...body,enableSsh:true}},res);
   assert.equal(res.data.status,'DONE'); assert.equal(res.data.rdpReady,true); assert.equal(res.data.sshReady,true);
-});
-
-test('browser input cannot change the ready notification or its recipient', async () => {
-  const env = {TELEGRAM_BOT_TOKEN:'123456:abcdefghijklmnopqrstuvwxyz_123', TELEGRAM_CHAT_ID:'12345678', PUBLIC_BASE_URL:'https://example.test'};
-  const settings = notificationSettings(env);
-  const install = {...normalizeInstall(body), sendPrivateRdp:true, privateDelivery:{version:1, chatId:settings.chatId, user:body.rdpUser, password:body.rdpPassword}};
-  const job = readNotificationTicket(createNotification(install, env).notifyTicket, settings);
-  assert.equal(job.privateDelivery, undefined);
-  let sent;
-  const notifications = load('lib/notifications.js', {}, {AbortSignal, fetch:async (_, options) => {
-    sent = JSON.parse(options.body);
-    return {ok:true, json:async () => ({ok:true})};
-  }});
-  await notifications.sendReadyNotification(job, settings, true);
-  assert.equal(sent.chat_id, settings.chatId);
-  assert.match(sent.text, /RDP siap/);
-  assert.doesNotMatch(sent.text, /^(user(name)?|pass(word)?):|Hubungkan|testing!123/im);
-  assert.equal(sent.reply_markup, undefined);
-});
-
-test('an outstanding private ticket keeps its authorized recipient after the UI change', async () => {
-  const crypto = require('node:crypto');
-  const settings = notificationSettings({TELEGRAM_BOT_TOKEN:'123456:abcdefghijklmnopqrstuvwxyz_123', TELEGRAM_CHAT_ID:'12345678', PUBLIC_BASE_URL:'https://example.test'});
-  const iv = crypto.randomBytes(12);
-  const key = crypto.createHash('sha256').update('rdp-ready-notification:v1:' + settings.botToken).digest();
-  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-  const legacy = {id:'old-session', ip:body.ip, rdpPort:3389, expires:Date.now() + 60000,
-    privateDelivery:{version:1, chatId:settings.chatId, user:body.rdpUser, password:body.rdpPassword}};
-  const encrypted = Buffer.concat([cipher.update(JSON.stringify(legacy)), cipher.final()]);
-  const ticket = Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString('base64url');
-  assert.deepEqual(readNotificationTicket(ticket, settings).privateDelivery, legacy.privateDelivery);
-  for (const chatId of ['111111', '-12345678']) {
-    assert.equal(readNotificationTicket(ticket, {...settings, chatId}).privateDelivery, undefined);
-  }
 });
 
 test('actual socket probe rejects an open non-RDP port, invalid negotiation, and absent TLS', async t => {

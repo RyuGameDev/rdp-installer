@@ -30,6 +30,71 @@ test('direct and tunnel provisioning keep secrets out of job metadata and requir
   assert.throws(() => uploadRef({id:'../dir',size:1,sha256:'c'.repeat(64)}));
 });
 
+test('upcloud provider selects direct port 443 by default and rejects Cloudflare tunnel due to port 7844 firewall', () => {
+  const upcloud = normalizeInstall({...base, vpsProvider:'upcloud'});
+  assert.equal(upcloud.vpsProvider, 'upcloud');
+  assert.equal(upcloud.agentStack.access, 'direct');
+  assert.equal(upcloud.agentStack.port, 443);
+  assert.equal(upcloud.agentStack.tunnel, null);
+
+  // Rejects tunnel mode on UpCloud
+  assert.throws(
+    () => normalizeInstall({...base, vpsProvider:'upcloud', webuiAccess:'tunnel', tunnelHostname:'chat.example.com', tunnelCredentials:credentials}),
+    /Firewall UpCloud Free Trial memblokir outbound port 7844/
+  );
+  assert.throws(
+    () => normalizeInstall({...base, vpsProvider:'upcloud', dashboardAccess:'tunnel', dashboardTunnelHostname:'admin.example.com', dashboardTunnelCredentials:credentials}),
+    /Firewall UpCloud Free Trial memblokir outbound port 7844/
+  );
+
+  // Allows custom direct port if specified
+  const custom = normalizeInstall({...base, vpsProvider:'upcloud', webuiPort:8443});
+  assert.equal(custom.agentStack.port, 8443);
+  assert.equal(custom.agentStack.access, 'direct');
+});
+
+test('upcloud provider supports shared port 443 with SNI subdomains for Dashboard and WebUI', () => {
+  const shared = normalizeInstall({
+    ...base,
+    vpsProvider: 'upcloud',
+    dashboardAccess: 'direct',
+    webuiAccess: 'direct',
+    dashboardAdminIp: '198.51.100.7'
+  });
+  assert.equal(shared.vpsProvider, 'upcloud');
+  assert.equal(shared.agentStack.port, 443);
+  assert.equal(shared.agentStack.dashboard.port, 443);
+  assert.equal(shared.agentStack.dashboard.hostname, 'dash.192.0.2.10.nip.io');
+  assert.equal(shared.agentStack.hostname, 'chat.192.0.2.10.nip.io');
+
+  // Custom subdomains
+  const custom = normalizeInstall({
+    ...base,
+    vpsProvider: 'upcloud',
+    dashboardAccess: 'direct',
+    webuiAccess: 'direct',
+    dashboardAdminIp: '198.51.100.7',
+    dashboardHostname: 'my-dash.custom.com',
+    webuiHostname: 'my-chat.custom.com'
+  });
+  assert.equal(custom.agentStack.dashboard.hostname, 'my-dash.custom.com');
+  assert.equal(custom.agentStack.hostname, 'my-chat.custom.com');
+
+  // Rejects identical subdomains
+  assert.throws(
+    () => normalizeInstall({
+      ...base,
+      vpsProvider: 'upcloud',
+      dashboardAccess: 'direct',
+      webuiAccess: 'direct',
+      dashboardAdminIp: '198.51.100.7',
+      dashboardHostname: 'same.custom.com',
+      webuiHostname: 'same.custom.com'
+    }),
+    /Gunakan hostname\/subdomain berbeda/
+  );
+});
+
 test('two apps support shared, separate and mixed tunnels with independent ports', () => {
   const both = {...base, dashboardAccess:'tunnel',dashboardTunnelHostname:'admin.example.com',
     webuiAccess:'tunnel',tunnelHostname:'chat.example.com',tunnelCredentials:credentials};

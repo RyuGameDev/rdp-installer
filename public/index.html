@@ -339,20 +339,23 @@
       border-color: var(--input-focus);
     }
 
-    /* OS Selection Pills / Cards */
-    .os-list {
+    /* OS & Provider Selection Pills / Cards */
+    .os-list,
+    .provider-list {
       display: grid;
       grid-template-columns: 1fr;
       gap: 8px;
     }
 
     @media (min-width: 480px) {
-      .os-list {
+      .os-list,
+      .provider-list {
         grid-template-columns: 1fr 1fr;
       }
     }
 
-    .os-item {
+    .os-item,
+    .provider-item {
       position: relative;
       background: var(--input-bg);
       border: 1px solid var(--input-border);
@@ -365,16 +368,19 @@
       transition: all 0.15s ease;
     }
 
-    .os-item:active {
+    .os-item:active,
+    .provider-item:active {
       transform: scale(0.98);
     }
 
-    .os-item.selected {
+    .os-item.selected,
+    .provider-item.selected {
       background: rgba(37, 99, 235, 0.08);
       border-color: var(--primary);
     }
 
-    .os-item input[type="radio"] {
+    .os-item input[type="radio"],
+    .provider-item input[type="radio"] {
       position: absolute;
       opacity: 0;
     }
@@ -391,7 +397,8 @@
       transition: all 0.15s;
     }
 
-    .os-item.selected .os-indicator {
+    .os-item.selected .os-indicator,
+    .provider-item.selected .os-indicator {
       border-color: var(--primary);
       background: var(--primary);
     }
@@ -404,7 +411,8 @@
       display: none;
     }
 
-    .os-item.selected .os-indicator-inner {
+    .os-item.selected .os-indicator-inner,
+    .provider-item.selected .os-indicator-inner {
       display: block;
     }
 
@@ -823,10 +831,47 @@
 
       <h2 class="windows-options-heading">Pengaturan Windows (opsional)</h2>
 
-      <!-- Section 2: Windows Edition -->
+      <!-- Section 2: Target Provider VPS -->
       <section class="card">
         <div class="card-title">
           <span class="num">2</span>
+          <span>Target Provider VPS</span>
+        </div>
+
+        <div class="provider-list" id="providerList">
+          <!-- Standard VPS -->
+          <label class="provider-item selected" id="providerStandardItem">
+            <input type="radio" name="vpsProvider" value="standard" checked>
+            <div class="os-indicator"><div class="os-indicator-inner"></div></div>
+            <div class="os-info">
+              <div class="os-name">Standard VPS (Umum)</div>
+              <div class="os-badge">Port Bebas • Tunnel Support</div>
+            </div>
+          </label>
+
+          <!-- UpCloud -->
+          <label class="provider-item" id="providerUpcloudItem">
+            <input type="radio" name="vpsProvider" value="upcloud">
+            <div class="os-indicator"><div class="os-indicator-inner"></div></div>
+            <div class="os-info">
+              <div class="os-name">UpCloud (Free Trial)</div>
+              <div class="os-badge" style="background: rgba(245, 158, 11, 0.12); border-color: rgba(245, 158, 11, 0.25); color: #f59e0b;">Khusus Free Trial • Direct 443</div>
+            </div>
+          </label>
+        </div>
+
+        <div id="upcloudNotice" style="display:none; margin-top: 12px;">
+          <div style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 8px; padding: 10px 12px; font-size: 11px; color: #fbbf24; line-height: 1.5;">
+            <strong>⚡ Optimalisasi UpCloud Free Trial:</strong><br>
+            Firewall cloud UpCloud Free Trial memblokir outbound port 7844 (Cloudflare Tunnel) dan port inbound custom. Hermes WebUI dan Dashboard otomatis dikonfigurasi berbagi <strong>Direct HTTPS Port 443</strong> dengan subdomain gratis otomatis (nip.io) atau domain sendiri.
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 3: Windows Edition -->
+      <section class="card">
+        <div class="card-title">
+          <span class="num">3</span>
           <span>Pilih Edisi Windows</span>
         </div>
 
@@ -903,10 +948,10 @@
         </div>
       </section>
 
-      <!-- Section 3: RDP Credentials -->
+      <!-- Section 4: RDP Credentials -->
       <section class="card">
         <div class="card-title">
-          <span class="num">3</span>
+          <span class="num">4</span>
           <span>Kredensial RDP Baru</span>
         </div>
 
@@ -937,10 +982,10 @@
         </div>
       </section>
 
-      <!-- Section 4: Software GPU & Optimasi -->
+      <!-- Section 5: Software GPU & Optimasi -->
       <section class="card">
         <div class="card-title">
-          <span class="num">4</span>
+          <span class="num">5</span>
           <span>Grafis Chrome (CPU)</span>
         </div>
 
@@ -965,7 +1010,7 @@
 
 
       <section class="card">
-        <div class="card-title"><span class="num">5</span><span>Update &amp; restart Windows</span></div>
+        <div class="card-title"><span class="num">6</span><span>Update &amp; restart Windows</span></div>
         <label class="gpu-toggle-card">
           <input type="checkbox" id="disableWindowsUpdate" name="disableWindowsUpdate" checked>
           <div class="gpu-checkbox"><svg class="check-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg></div>
@@ -987,7 +1032,7 @@
 
       <!-- Windows SSH access -->
       <section class="card">
-        <div class="card-title"><span class="num">6</span><span>Akses SSH Windows</span></div>
+        <div class="card-title"><span class="num">7</span><span>Akses SSH Windows</span></div>
         <label class="gpu-toggle-card">
           <input type="checkbox" id="enableSsh" name="enableSsh" checked>
           <div class="gpu-checkbox"><svg class="check-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg></div>
@@ -1017,6 +1062,22 @@
         </label>
         <fieldset class="agent-options" id="agentOptions" hidden disabled>
           <legend>Akses aplikasi</legend>
+          <div id="upcloudSniOptions" style="display:none; margin-bottom: 14px; background: rgba(37, 99, 235, 0.06); border: 1px solid rgba(37, 99, 235, 0.25); border-radius: 8px; padding: 12px;">
+            <div style="font-size: 12px; font-weight: 600; color: #93c5fd; margin-bottom: 6px;">
+              🌐 UpCloud Multi-Domain SNI (Berbagi Port 443)
+            </div>
+            <p class="gpu-desc" style="margin-bottom: 10px;">
+              Firewall UpCloud Free Trial memblokir port custom. Dashboard &amp; WebUI berbagi <strong>Port 443 HTTPS</strong> menggunakan subdomain. Kamu bisa isi domain sendiri atau biarkan kosong untuk menggunakan subdomain gratis otomatis (nip.io).
+            </p>
+            <div class="field" style="margin-bottom: 8px;">
+              <label for="dashboardDomain">Subdomain / Domain Dashboard (opsional)</label>
+              <div class="input-box"><input id="dashboardDomain" placeholder="dash.<IP>.nip.io (otomatis jika kosong)" autocomplete="off" spellcheck="false"></div>
+            </div>
+            <div class="field">
+              <label for="webuiDomain">Subdomain / Domain WebUI (opsional)</label>
+              <div class="input-box"><input id="webuiDomain" placeholder="chat.<IP>.nip.io (otomatis jika kosong)" autocomplete="off" spellcheck="false"></div>
+            </div>
+          </div>
           <fieldset class="agent-options agent-access">
             <legend>Hermes Dashboard</legend>
             <p class="gpu-desc">Kelola konfigurasi, sesi dan status Hermes Agent.</p>
@@ -1115,6 +1176,7 @@
 
       <div class="modal-summary">
         <div class="summary-line"><span>Target IP:</span><strong id="sumIp">-</strong></div>
+        <div class="summary-line"><span>Provider:</span><strong id="sumProvider">Standard (Umum)</strong></div>
         <div class="summary-line"><span>OS:</span><strong id="sumOs">-</strong></div>
         <div class="summary-line"><span>RDP User:</span><strong id="sumUser">-</strong></div>
         <div class="summary-line"><span>RDP Port:</span><strong id="sumPort">-</strong></div>
@@ -1148,6 +1210,19 @@
         item.classList.add('selected');
         const radio = item.querySelector('input[type="radio"]');
         if (radio) radio.checked = true;
+      });
+    });
+
+    const providerItems = document.querySelectorAll('.provider-item');
+    providerItems.forEach(item => {
+      item.addEventListener('click', () => {
+        providerItems.forEach(i => i.classList.remove('selected'));
+        item.classList.add('selected');
+        const radio = item.querySelector('input[type="radio"]');
+        if (radio) {
+          radio.checked = true;
+          radio.dispatchEvent(new Event('change', { bubbles: true }));
+        }
       });
     });
 
@@ -1248,6 +1323,11 @@
       const rdpUser = document.getElementById('rdpUser').value.trim() || 'Ryudev';
       const rdpPort = document.getElementById('rdpPort').value || '3389';
       const isGpu = document.getElementById('enableGpu').checked;
+      const vpsProvider = document.querySelector('input[name="vpsProvider"]:checked')?.value || 'standard';
+      const sumProvider = document.getElementById('sumProvider');
+      if (sumProvider) {
+        sumProvider.textContent = vpsProvider === 'upcloud' ? 'UpCloud (Khusus Free Trial)' : 'Standard (Umum)';
+      }
 
       document.getElementById('sumIp').textContent = ip;
       document.getElementById('sumOs').textContent = osName;
@@ -1274,8 +1354,10 @@
       const form = document.getElementById('installForm');
       const formData = new FormData(form);
       const isGpu = document.getElementById('enableGpu').checked;
+      const vpsProvider = formData.get('vpsProvider') || document.querySelector('input[name="vpsProvider"]:checked')?.value || 'standard';
 
       const payload = {
+        vpsProvider,
         ip: formData.get('ip').trim(),
         sshPort: Number(formData.get('sshPort')) || 22,
         sshUser: formData.get('sshUser').trim() || 'root',
@@ -1297,6 +1379,7 @@
 
       const session = {
         ...payload,
+        vpsProvider,
         enableGpu: isGpu,
         osName: document.querySelector('.os-item.selected .os-name')?.textContent || 'Windows 10 Pro',
         startTime: Date.now()
