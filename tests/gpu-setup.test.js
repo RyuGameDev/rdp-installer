@@ -184,6 +184,22 @@ test('selected developer tools travel through API, initrd and protected Windows 
   }
 });
 
+test('machine setup includes only selected tools and keeps private Hermes data out of the shared worker', () => {
+  const {buildDeveloperToolsPatchSnippet} = require('../lib/developer-tools');
+  for (const developerTools of [[], ['chatgpt'], ['node', 'git']]) {
+    const bundle = buildDeveloperToolsPatchSnippet({
+      enableAgentStack:true, developerTools, rdpUser:'Owner', rdpPassword:'private-test-password',
+      agentStack:{backup:'private-test-backup', tunnel:{credentials:'private-test-tunnel'}}
+    });
+    const encoded = bundle.match(/FromBase64String\('([A-Za-z0-9+/=]+)'\)/)[1];
+    const selection = JSON.parse(Buffer.from(encoded,'base64'));
+    assert.deepEqual(selection, {user:'Owner', tools:[...developerTools, 'hermes']});
+    assert.doesNotMatch(bundle,/private-test-|9NT1R1C2HH7J|OpenAI\.ChatGPT/);
+    assert.match(bundle,/9PLM9XGG6VKS/);
+    assert.match(bundle,/OpenAI\.Codex_2p2nqsd0c76g0/);
+  }
+});
+
 test('download endpoint returns the actual source and rejects non-GET requests', () => {
   for (const [handler, expected] of [[require('../api/gpu-script'), getGpuScript()], [require('../api/windows-policy-script'), getWindowsPolicyScript()]]) {
   for (const method of ['GET', 'POST']) {

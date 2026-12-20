@@ -1,45 +1,25 @@
-# Runs on the installed Windows VPS. The only embedded data are the account name and tool IDs.
-param([switch]$Register, [ValidateSet('Install','Machine','Bootstrap','Library')][string]$Mode = 'Install')
+# Runs only on the target Windows image. No login credentials or profile data.
+param([switch]$Register, [ValidateSet('Machine','Library','ChatGPT')][string]$Mode = 'Machine')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$taskName = 'RdpInstaller-DeveloperTools'
 $machineTaskName = 'RdpInstaller-DeveloperToolsMachine'
-$bootstrapName = 'RdpInstaller-RegisterDeveloperTools'
-$machineTools = @('git','vscode','go','php')
-
-function New-DevTaskSettings {
-    New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 6) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-}
+$machineTools = @('git','vscode','go','php','node','python','antigravity','chatgpt','hermes','rust')
+$toolRoot = Join-Path $env:ProgramFiles 'RdpInstaller'
+$sharedBin = Join-Path $toolRoot 'bin'
+$chatGPTFamily = 'OpenAI.Codex_2p2nqsd0c76g0'
 
 function Register-DevMachineTask($Config) {
     if (-not ($machineTools | Where-Object { $_ -in $Config.tools })) { return }
     $triggers = @(
         (New-ScheduledTaskTrigger -AtStartup)
+        (New-ScheduledTaskTrigger -AtLogOn)
         (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1))
     )
-    Register-ScheduledTask -TaskName $machineTaskName -Action (New-DevAction 'Machine') -Trigger $triggers -Settings (New-DevTaskSettings) -User SYSTEM -RunLevel Highest -Force | Out-Null
+    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 6) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+    $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument (
+        '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "' + $PSCommandPath + '" -Mode Machine')
+    Register-ScheduledTask -TaskName $machineTaskName -Action $action -Trigger $triggers -Settings $settings -User SYSTEM -RunLevel Highest -Force | Out-Null
     Start-ScheduledTask -TaskName $machineTaskName -ErrorAction SilentlyContinue
-}
-
-function Register-DevUserTask($Config) {
-    $user = Get-LocalUser -Name $Config.user -ErrorAction SilentlyContinue
-    if (-not $user -or -not $user.Enabled) { return $false }
-    $account = "$env:COMPUTERNAME\$($user.Name)"
-    $action = New-DevAction 'Install'
-    $trigger = @(
-        (New-ScheduledTaskTrigger -AtLogOn -User $account)
-        (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1))
-    )
-    $principal = New-ScheduledTaskPrincipal -UserId $user.SID.Value -LogonType Interactive -RunLevel Highest
-    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings (New-DevTaskSettings) -Force | Out-Null
-    # If setup finished after the first sign-in, the user may already have a token.
-    Start-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
-    return $true
-}
-
-function New-DevAction($ActionMode) {
-    New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument (
-        '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "' + $PSCommandPath + '" -Mode ' + $ActionMode)
 }
 
 function Invoke-DevCommand($Command, [string[]]$Arguments, [int[]]$SuccessCodes = @(0)) {
@@ -48,13 +28,70 @@ function Invoke-DevCommand($Command, [string[]]$Arguments, [int[]]$SuccessCodes 
 }
 
 function Update-DevPath {
-    foreach ($name in @('NVM_HOME','NVM_SYMLINK','ChocolateyInstall')) {
-        $value = [Environment]::GetEnvironmentVariable($name,'User')
-        if (-not $value) { $value = [Environment]::GetEnvironmentVariable($name,'Machine') }
+    # Test with the PATH inherited by a clean account, never SYSTEM's personal PATH.
+    foreach ($name in @('NVM_HOME','NVM_SYMLINK','RUSTUP_HOME','ChocolateyInstall')) {
+        $value = [Environment]::GetEnvironmentVariable($name,'Machine')
         if ($value) { [Environment]::SetEnvironmentVariable($name,$value,'Process') }
     }
-    $env:Path = [Environment]::ExpandEnvironmentVariables(
-        [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User'))
+    $env:Path = [Environment]::ExpandEnvironmentVariables([Environment]::GetEnvironmentVariable('Path','Machine'))
+}
+
+function Set-DevVariable($Name, $Value) {
+    [Environment]::SetEnvironmentVariable($Name, $Value, 'Machine')
+    [Environment]::SetEnvironmentVariable($Name, $Value, 'Process')
+}
+
+function Merge-DevPath([string]$Current, [string]$Directory) {
+    $directory = $Directory.TrimEnd('\')
+    if ($directory -notmatch '^[A-Za-z]:\\' -or $directory -match '[;%"]|\\(Users|systemprofile|ServiceProfiles|AppData)(\\|$)|\\\.\.?(\\|$)') {
+        throw "Folder PATH sistem tidak valid: $directory"
+    }
+    foreach ($entry in ($Current -split ';')) {
+        if ([Environment]::ExpandEnvironmentVariables($entry.Trim().Trim('"')).TrimEnd('\') -eq $directory) { return $Current }
+    }
+    $result = if ($Current) { $Current.TrimEnd(';') + ';' + $directory } else { $directory }
+    if ($result.Length -ge 32767) { throw 'PATH sistem terlalu panjang.' }
+    return $result
+}
+
+function Add-DevPath($Directory) {
+    if (-not [IO.Directory]::Exists($Directory)) { throw "Folder belum tersedia: $Directory" }
+    # Preserve unexpanded entries such as %SystemRoot% and the registry value type.
+    $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Control\Session Manager\Environment', $true)
+    try {
+        $raw = $key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        $new = Merge-DevPath $raw $Directory
+        if ($new -cne $raw) { $key.SetValue('Path', $new, $key.GetValueKind('Path')) }
+    } finally { $key.Dispose() }
+    Update-DevPath
+}
+
+function Assert-DevCommand($Name, $Directory) {
+    $cmd = Get-Command -Name $Name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $cmd -or ($Directory -and $cmd.Source -ne (Join-Path $Directory $Name))) {
+        throw "$Name belum tersedia di PATH sistem yang diharapkan."
+    }
+    return $cmd.Source
+}
+
+function Publish-DevCommand($Directory, $Name) {
+    if (-not [IO.File]::Exists((Join-Path $Directory $Name))) { throw "$Name hilang dari $Directory." }
+    Add-DevPath $Directory
+    Assert-DevCommand $Name $Directory | Out-Null
+}
+
+function Write-DevLauncher($Name, [string[]]$Lines) {
+    [IO.Directory]::CreateDirectory($sharedBin) | Out-Null
+    $launcher = Join-Path $sharedBin $Name
+    [IO.File]::WriteAllLines($launcher, (@('@echo off','setlocal') + $Lines), [Text.Encoding]::ASCII)
+    Publish-DevCommand $sharedBin $Name
+}
+
+function Get-DevFile($Uri, $Path, $Hash, $Algorithm = 'SHA256') {
+    Invoke-WebRequest -UseBasicParsing -Uri $Uri -OutFile $Path -TimeoutSec 900
+    if ($Hash -and (Get-FileHash -LiteralPath $Path -Algorithm $Algorithm).Hash -ne $Hash) {
+        throw "Checksum $([IO.Path]::GetFileName($Path)) tidak cocok."
+    }
 }
 
 function Get-DevChocolatey {
@@ -99,90 +136,239 @@ function Install-DevPackage($Package) {
     Update-DevPath
 }
 
-function Install-DevChatGPT {
-    if (Get-AppxPackage -Name 'OpenAI.ChatGPT*') { return }
-    $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
-    if (-not $winget) {
-        $package = Get-AppxPackage -Name Microsoft.DesktopAppInstaller | Select-Object -First 1
-        if (-not $package) {
-            try { Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe } catch {}
-            $package = Get-AppxPackage -Name Microsoft.DesktopAppInstaller | Select-Object -First 1
-        }
-        if ($package) { $winget = Get-Command (Join-Path $package.InstallLocation 'winget.exe') -ErrorAction SilentlyContinue }
-    }
-    if (-not $winget) { throw 'ChatGPT memerlukan App Installer (WinGet). Coba lagi setelah WinGet tersedia.' }
-    Invoke-DevCommand $winget.Source @('install','--id','9NT1R1C2HH7J','--exact','--source','msstore','--silent','--disable-interactivity','--accept-source-agreements','--accept-package-agreements')
-    if (-not (Get-AppxPackage -Name 'OpenAI.ChatGPT*')) { throw 'Pemasangan ChatGPT belum terkonfirmasi di profil Windows ini.' }
+# Microsoft Store 9PLM9XGG6VKS. Its package identity is OpenAI.Codex,
+# including when the displayed application name is ChatGPT.
+function Get-DevChatGPTProvisioning {
+    Get-AppxProvisionedPackage -Online -ErrorAction Stop | Where-Object {
+        $_.DisplayName -eq 'OpenAI.Codex' -and $_.PackageName -match '^OpenAI\.Codex_[^_]+_(x64|neutral)_[^_]*_2p2nqsd0c76g0$'
+    } | Select-Object -First 1
 }
 
-function Install-DevNode {
-    Install-DevPackage 'nvm.install'
+function Test-DevChatGPTManifest($Manifest) {
+    $id = $Manifest.Package.Identity
+    if ($id.Name -ne 'OpenAI.Codex' -or $id.ProcessorArchitecture -ne 'x64' -or
+        $id.Publisher -ne 'CN=50BDFD77-8903-4850-9FFE-6E8522F64D5B' -or
+        $Manifest.Package.Applications.Application.Id -notcontains 'App') {
+        throw 'MSIX tidak cocok dengan produk ChatGPT 9PLM9XGG6VKS.'
+    }
+}
+
+function Install-DevChatGPT($Work) {
+    $app = Get-DevChatGPTProvisioning
+    if (-not $app) {
+        $msix = Join-Path $Work 'ChatGPT.msix'
+        $license = Join-Path $Work 'ChatGPT-License.xml'
+        # Official, rolling Store-signed build. Windows validates the package
+        # signature and offline license when provisioning the online image.
+        Get-DevFile 'https://persistent.oaistatic.com/codex-app-prod/ChatGPT-x64.msix' $msix
+        Get-DevFile 'https://persistent.oaistatic.com/codex-app-prod/ChatGPT-License.xml' $license
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $archive = [IO.Compression.ZipFile]::OpenRead($msix)
+        try {
+            $stream = $archive.GetEntry('AppxManifest.xml').Open()
+            try {
+                $manifest = New-Object System.Xml.XmlDocument
+                $manifest.XmlResolver = $null
+                $manifest.Load($stream)
+                Test-DevChatGPTManifest $manifest
+            } finally { $stream.Dispose() }
+        } finally { $archive.Dispose() }
+        Add-AppxProvisionedPackage -Online -PackagePath $msix -LicensePath $license -Regions all -ErrorAction Stop | Out-Null
+        $app = Get-DevChatGPTProvisioning
+    }
+    if (-not $app) { throw 'ChatGPT belum tersedia untuk semua akun Windows.' }
+    Write-DevLauncher 'chatgpt.cmd' @(
+        '"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "%SystemRoot%\System32\rdp-developer-tools.ps1" -Mode ChatGPT'
+    )
+}
+
+function Start-DevChatGPT {
+    # A user who was already signed in during provisioning need not wait
+    # until next sign-in to register the provisioned app for this profile.
+    $app = Get-AppxPackage -Name OpenAI.Codex | Where-Object PackageFamilyName -eq $chatGPTFamily
+    if (-not $app) {
+        Add-AppxPackage -RegisterByFamilyName -MainPackage $chatGPTFamily -ErrorAction Stop
+        $app = Get-AppxPackage -Name OpenAI.Codex | Where-Object PackageFamilyName -eq $chatGPTFamily
+    }
+    if (-not $app) { throw 'Masuk ulang ke Windows untuk mendaftarkan ChatGPT.' }
+    Start-Process -FilePath "$env:SystemRoot\explorer.exe" -ArgumentList ("shell:AppsFolder\" + $chatGPTFamily + '!App')
+}
+
+function Install-DevNode($Work) {
+    # The current nvm.install package uses LOCALAPPDATA. Use the official
+    # standalone NVM distribution with an administrator-managed symlink.
+    $root = Join-Path $toolRoot 'nvm'
+    $link = Join-Path $toolRoot 'nodejs'
+    $archive = Join-Path $Work 'nvm.zip'
+    Get-DevFile 'https://github.com/nvm-windows/nvm/releases/download/1.2.2/nvm-noinstall.zip' $archive '74232ea51c060ecd44ecf2cebee314ed9e3f6da56e1f9484d8d46c4e8bb6ae0e'
+    Expand-Archive -LiteralPath $archive -DestinationPath $root -Force
+    $settings = @("root: $root", "path: $link", 'arch: 64', 'proxy: none')
+    [IO.File]::WriteAllLines((Join-Path $root 'settings.txt'),$settings,[Text.UTF8Encoding]::new($false))
+    Set-DevVariable 'NVM_HOME' $root
+    Set-DevVariable 'NVM_SYMLINK' $link
+    Publish-DevCommand $root 'nvm.exe'
     $lts = Invoke-RestMethod -Uri 'https://nodejs.org/dist/index.json' -TimeoutSec 60 | ForEach-Object { $_ } |
         Where-Object { $_.lts -and $_.version -match '^v\d+\.\d+\.\d+$' } | Select-Object -First 1
     if (-not $lts) { throw 'Versi Node.js LTS belum tersedia.' }
     $version = $lts.version.Substring(1)
-    Invoke-DevCommand 'nvm.exe' @('install',$version)
-    Invoke-DevCommand 'nvm.exe' @('use',$version)
-    Update-DevPath
+    Invoke-DevCommand 'nvm.exe' @('install',$version,'64')
+    Invoke-DevCommand 'nvm.exe' @('use',$version,'64')
+    Publish-DevCommand $link 'node.exe'
     $nodeVersion = & node.exe --version
     if ($LASTEXITCODE -ne 0 -or $nodeVersion -ne $lts.version) { throw 'Versi Node.js LTS belum aktif.' }
-    $npm = Get-Command -Name npm.exe,npm.cmd -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $npm) { throw 'npm belum tersedia untuk Node.js aktif.' }
-    Invoke-DevCommand $npm.Source @('--version')
+    Invoke-DevCommand (Assert-DevCommand 'npm.cmd' $link) @('--version')
 }
 
 function Install-DevPython {
     Install-DevPackage 'uv'
-    Invoke-DevCommand 'uv.exe' @('python','install','--default','3.13')
-    $bin = & uv.exe python dir --bin
-    if ($LASTEXITCODE -ne 0 -or -not $bin) { throw 'Direktori Python dari uv belum ditemukan.' }
-    $userPath = [Environment]::GetEnvironmentVariable('Path','User')
-    if ($bin -notin ($userPath -split ';')) { [Environment]::SetEnvironmentVariable('Path', "$bin;$userPath", 'User') }
-    Invoke-DevCommand (Join-Path $bin 'python.exe') @('--version')
+    Publish-DevCommand (Join-Path $env:ProgramData 'chocolatey\bin') 'uv.exe'
+    # Only direct the installer to the shared interpreter. User-created
+    # environments and caches still belong to their respective owners.
+    $env:UV_PYTHON_INSTALL_DIR = Join-Path $toolRoot 'python'
+    $env:UV_PYTHON_BIN_DIR = Join-Path $toolRoot 'python-bin'
+    try {
+        Invoke-DevCommand 'uv.exe' @('python','install','--default','3.13')
+        Publish-DevCommand $env:UV_PYTHON_BIN_DIR 'python.exe'
+        Invoke-DevCommand 'python.exe' @('--version')
+    } finally {
+        Remove-Item Env:UV_PYTHON_INSTALL_DIR,Env:UV_PYTHON_BIN_DIR -ErrorAction SilentlyContinue
+    }
 }
 
-function Install-DevTool($Id) {
+function Install-DevRust {
+    Install-DevPackage 'visualstudio2022-workload-vctools'
+    Set-DevVariable 'RUSTUP_HOME' (Join-Path $toolRoot 'rustup')
+    # rustup-init writes its binaries to CARGO_HOME. Do not publish CARGO_HOME
+    # to other users: Cargo credentials, downloads and caches must stay private.
+    $env:CARGO_HOME = Join-Path $toolRoot 'cargo'
+    $bin = Join-Path $env:CARGO_HOME 'bin'
+    try {
+        Install-DevPackage 'rustup.install'
+        Invoke-DevCommand (Join-Path $bin 'rustup.exe') @('default','stable')
+    } finally {
+        Remove-Item Env:CARGO_HOME -ErrorAction SilentlyContinue
+    }
+    # Use the installed compiler directly so standard accounts do not need
+    # to update the shared rustup store when running rustc or cargo.
+    $stable = Join-Path $env:RUSTUP_HOME 'toolchains\stable-x86_64-pc-windows-msvc\bin'
+    Publish-DevCommand $stable 'rustc.exe'
+    Publish-DevCommand $stable 'cargo.exe'
+    Publish-DevCommand $bin 'rustup.exe'
+    Invoke-DevCommand 'rustc.exe' @('--version')
+    Invoke-DevCommand 'cargo.exe' @('--version')
+}
+
+function New-DevMenuShortcut($Name, $Target) {
+    $menu = [Environment]::GetFolderPath('CommonPrograms')
+    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $menu $Name))
+    $shortcut.TargetPath = $Target
+    $shortcut.WorkingDirectory = Split-Path -Parent $Target
+    $shortcut.Save()
+}
+
+function Install-DevAntigravity($Work) {
+    # The IDE is the Inno Setup distribution. The similarly named Hub is a
+    # different product. Force a trusted destination even on a user build.
+    $root = Join-Path $toolRoot 'Antigravity IDE'
+    $setup = Join-Path $Work 'antigravity-ide.exe'
+    Get-DevFile 'https://edgedl.me.gvt1.com/edgedl/release2/j0qc3/antigravity/stable/2.10.0-5643617398816768/windows-x64/Antigravity%20IDE.exe' $setup '9e15b8febad544327855a006c91245f95355a3187028a7e3d7982489e5a41e3d'
+    $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /ALLUSERS /NOCLOSEAPPLICATIONS /NORESTARTAPPLICATIONS /MERGETASKS="!runcode" /DIR="' + $root + '"'
+    $proc = Start-Process -FilePath $setup -ArgumentList $arguments -WindowStyle Hidden -PassThru
+    # Wait for the installer, not unrelated IDE processes in logged-on sessions.
+    if (-not $proc.WaitForExit(900000) -or $proc.ExitCode -notin @(0,3010)) { throw 'Pemasangan Antigravity IDE belum berhasil.' }
+    $exe = Get-ChildItem -LiteralPath $root -File -Filter 'Antigravity*.exe' |
+        Where-Object { $_.Name -in @('Antigravity IDE.exe','Antigravity.exe') } | Select-Object -First 1
+    if (-not $exe) { throw 'Antigravity IDE tidak ditemukan di Program Files.' }
+    New-DevMenuShortcut 'Antigravity IDE.lnk' $exe.FullName
+    $bin = Join-Path $root 'bin'
+    if (Test-Path -LiteralPath $bin) { Add-DevPath $bin }
+    if ([IO.File]::Exists((Join-Path $bin 'antigravity.cmd'))) {
+        Assert-DevCommand 'antigravity.cmd' $bin | Out-Null
+    } else {
+        Write-DevLauncher 'antigravity.cmd' @(('start "" "%~dp0..\Antigravity IDE\' + $exe.Name + '" %*'))
+    }
+}
+
+function Install-DevHermes($Work) {
+    # Only the code, runtime and launchers are shared. The agent worker imports
+    # the backup and sets up WebUI, OAuth and tunnels in the chosen profile.
+    $root = Join-Path $toolRoot 'Hermes'
+    $source = Join-Path $root 'hermes-agent'
+    $exe = Join-Path $root 'bin\hermes.exe'
+    $commit = 'ae2a81ccc00e9b7c06301523e5bb09608397149c'
+    $installer = Join-Path $Work 'hermes-install.ps1'
+    Get-DevFile ('https://raw.githubusercontent.com/NousResearch/hermes-agent/' + $commit + '/scripts/install.ps1') $installer '9bd2c1402427414a2ac9a3c3f33c66d78073ba81bb2d15634c13a52e9615d2d7'
+    $env:HERMES_RUNTIME_DIR = Join-Path $root 'tools'
+    try {
+        Invoke-DevCommand "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" @('-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',$installer,'-NonInteractive','-Commit',$commit,'-HermesHome',$root,'-InstallDir',$source,'-SkipBrowser','-SkipComputerUse')
+        $env:HERMES_HOME = Join-Path $Work 'profile-test'
+        Invoke-DevCommand $exe @('--version')
+    } finally {
+        Remove-Item Env:HERMES_HOME,Env:HERMES_RUNTIME_DIR -ErrorAction SilentlyContinue
+    }
+    [IO.Directory]::CreateDirectory($sharedBin) | Out-Null
+    $agy = Join-Path $sharedBin 'agy.exe'
+    Get-DevFile 'https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.14-5302690847260672/windows-x64/cli_windows_x64.exe' (Join-Path $Work 'agy.exe') '785548b23242ec9112759bb4b525d94a3d4d2e9868e5cedb9ea34e5ce01dbb00abf5de66c41d8f4903e8a4379445f685483f999ece91867bfbd9d4812760d835' 'SHA512'
+    Copy-Item -LiteralPath (Join-Path $Work 'agy.exe') -Destination $agy -Force
+    Write-DevLauncher 'hermes.cmd' @(
+        'if not defined HERMES_HOME set "HERMES_HOME=%LOCALAPPDATA%\hermes"',
+        'set "HERMES_RUNTIME_DIR=%~dp0..\Hermes\tools"',
+        '"%~dp0..\Hermes\bin\hermes.exe" %*'
+    )
+    Assert-DevCommand 'agy.exe' $sharedBin | Out-Null
+    [IO.File]::WriteAllText((Join-Path $root 'ready.flag'),$commit)
+}
+
+function Install-DevTool($Id, $Work) {
     switch ($Id) {
-        'vscode'      { Install-DevPackage 'vscode.install' }
-        'antigravity' { Install-DevPackage 'antigravity-ide' }
-        'chatgpt'     { Install-DevChatGPT }
-        'node'        { Install-DevNode }
-        'python'      { Install-DevPython }
-        'rust' {
-            Install-DevPackage 'visualstudio2022-workload-vctools'
-            Install-DevPackage 'rustup.install'
-            Invoke-DevCommand 'rustup.exe' @('default','stable')
-            Invoke-DevCommand 'rustc.exe' @('--version')
-            Invoke-DevCommand 'cargo.exe' @('--version')
+        'git' {
+            Install-DevPackage 'git.install'
+            Publish-DevCommand (Join-Path $env:ProgramFiles 'Git\cmd') 'git.exe'
+            Invoke-DevCommand 'git.exe' @('--version')
         }
-        'go'  { Install-DevPackage 'golang'; Invoke-DevCommand 'go.exe' @('version') }
+        'vscode' {
+            Install-DevPackage 'vscode.install'
+            Publish-DevCommand (Join-Path $env:ProgramFiles 'Microsoft VS Code\bin') 'code.cmd'
+        }
+        'go' {
+            Install-DevPackage 'golang'
+            Publish-DevCommand (Join-Path $env:ProgramFiles 'Go\bin') 'go.exe'
+            Invoke-DevCommand 'go.exe' @('version')
+        }
         'php' {
             Install-DevPackage 'vcredist140'
             Install-DevPackage 'php'
-            Invoke-DevCommand 'php.exe' @('--version')
+            $php = Assert-DevCommand 'php.exe'
+            Publish-DevCommand (Split-Path -Parent $php) 'php.exe'
+            Invoke-DevCommand $php @('--version')
         }
-        'git' { Install-DevPackage 'git.install'; Invoke-DevCommand 'git.exe' @('--version') }
+        'node'        { Install-DevNode $Work }
+        'python'      { Install-DevPython }
+        'antigravity' { Install-DevAntigravity $Work }
+        'chatgpt'     { Install-DevChatGPT $Work }
+        'hermes'      { Install-DevHermes $Work }
+        'rust'        { Install-DevRust }
         default { throw 'Pilihan developer tools tidak dikenal.' }
     }
 }
 
-function Install-DevSelection($Config, $Directory, [switch]$Machine) {
+function Install-DevSelection($Config, $Directory, $Work) {
     $failed = $false
-    # The interactive pass also recovers incomplete machine installs. Keep large
-    # builds and Store operations behind the CLI tools needed for first use.
-    $order = $machineTools
-    if (-not $Machine) { $order += @('node','python','antigravity','chatgpt','rust') }
-    foreach ($id in $order) {
+    foreach ($id in $machineTools) {
         if ($id -notin $Config.tools) { continue }
-        $marker = Join-Path $Directory ($id + '.done')
+        # Old markers only confirmed installation for the initial RDP user.
+        $marker = Join-Path $Directory ($id + '.machine.done')
         if (Test-Path -LiteralPath $marker) { continue }
         try {
-            if ($id -eq 'chatgpt' -and (Get-CimInstance Win32_OperatingSystem).ProductType -ne 1) {
-                Write-Host 'Dilewati: ChatGPT Desktop memerlukan Windows 10/11 dengan Microsoft Store.'
-                continue
+            if ($id -eq 'chatgpt') {
+                $os = Get-CimInstance Win32_OperatingSystem
+                if ($os.ProductType -ne 1 -or [int]$os.BuildNumber -lt 19041) {
+                    Write-Host 'Dilewati: ChatGPT memerlukan Windows 10 build 19041 atau Windows 11 dengan dukungan MSIX.'
+                    continue
+                }
             }
-            Write-Host "[$(Get-Date -Format HH:mm:ss)] Memasang $id..."
-            Install-DevTool $id | Out-Host
+            Write-Host "[$(Get-Date -Format HH:mm:ss)] Memasang $id untuk semua akun Windows..."
+            Install-DevTool $id $Work | Out-Host
             [IO.File]::WriteAllText($marker, [DateTime]::UtcNow.ToString('o'))
             Write-Host "[$(Get-Date -Format HH:mm:ss)] Siap: $id"
         } catch {
@@ -196,7 +382,7 @@ function Install-DevSelection($Config, $Directory, [switch]$Machine) {
 function New-DevStatusShortcut($LogPath) {
     try {
         $shell = New-Object -ComObject WScript.Shell
-        $shortcut = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Status developer tools.lnk'))
+        $shortcut = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'Status developer tools.lnk'))
         $shortcut.TargetPath = "$env:SystemRoot\System32\notepad.exe"
         $shortcut.Arguments = '"' + $LogPath + '"'
         $shortcut.Save()
@@ -205,60 +391,37 @@ function New-DevStatusShortcut($LogPath) {
     }
 }
 
-function Open-DevInstallLock($Directory) {
-    # Both tasks share Chocolatey, the transcript and completion markers.
-    $path = Join-Path $Directory 'install.lock'
-    $deadline = [DateTime]::UtcNow.AddMinutes(20)
-    while ($true) {
-        try { return [IO.File]::Open($path, 'OpenOrCreate', 'ReadWrite', 'None') }
-        catch [IO.IOException] {
-            if ([DateTime]::UtcNow -ge $deadline) { throw }
-            Start-Sleep -Seconds 3
-        }
-    }
-}
-
 if ($Mode -eq 'Library') { return }
+if ($Mode -eq 'ChatGPT') { Start-DevChatGPT; return }
 $config = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('@@DEVELOPER_SELECTION@@')) | ConvertFrom-Json
-if ($Register -or $Mode -eq 'Bootstrap') {
-    if ($Register) {
-        try { Register-DevMachineTask $config }
-        catch { Write-Warning 'Pemasangan paket sistem akan dilanjutkan saat login RDP.' }
-    }
-    $registered = $false
-    try { $registered = Register-DevUserTask $config }
-    catch { Write-Warning 'Tugas pengguna belum terdaftar. Windows akan mencoba lagi.' }
-    if ($registered) {
-        Unregister-ScheduledTask -TaskName $bootstrapName -Confirm:$false -ErrorAction SilentlyContinue
-    } elseif ($Register) {
-        # Setup may run before Windows creates the RDP account.
-        $triggers = @((New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -AtLogOn),
-            (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 1) -RepetitionDuration (New-TimeSpan -Days 1)))
-        Register-ScheduledTask -TaskName $bootstrapName -Action (New-DevAction 'Bootstrap') -Trigger $triggers -User SYSTEM -RunLevel Highest -Force | Out-Null
-    }
+if ($Register) {
+    Register-DevMachineTask $config
     return
 }
-$machine = $Mode -eq 'Machine'
-$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-if ($machine) {
-    if (-not $identity.IsSystem) { throw 'Paket sistem harus dijalankan oleh tugas Windows Installer.' }
-} elseif ($identity.User.Value -ne (Get-LocalUser -Name $config.user).SID.Value) {
-    throw 'Akun Windows tidak sesuai dengan akun RDP yang dipilih.'
+if (-not [Security.Principal.WindowsIdentity]::GetCurrent().IsSystem) {
+    throw 'Paket sistem harus dijalankan oleh tugas Windows Installer.'
 }
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 $directory = Join-Path $env:ProgramData 'RdpInstaller\DeveloperTools'
 [IO.Directory]::CreateDirectory($directory) | Out-Null
 $log = Join-Path $directory 'setup.log'
-if (-not $machine) { New-DevStatusShortcut $log }
-$lock = Open-DevInstallLock $directory
+New-DevStatusShortcut $log
+# A single SYSTEM task owns Chocolatey, the log and all completion markers.
+# Keep executable downloads under Program Files, never a user-writable folder.
+$work = Join-Path $toolRoot ('setup-' + [guid]::NewGuid().ToString('N'))
+[IO.Directory]::CreateDirectory($work) | Out-Null
 try {
     Start-Transcript -Path $log -Append | Out-Null
     try {
         Update-DevPath
-        $done = Install-DevSelection $config $directory -Machine:$machine
+        $done = Install-DevSelection $config $directory $work
         if (-not $done) { Write-Host 'Paket yang gagal akan dicoba lagi secara otomatis.' }
     } finally { Stop-Transcript | Out-Null }
-} finally { $lock.Dispose() }
+} finally {
+    $resolved = (Resolve-Path -LiteralPath $work).Path
+    if ($resolved -eq $work -and (Split-Path $resolved -Parent) -eq $toolRoot -and (Split-Path $resolved -Leaf) -match '^setup-[0-9a-f]{32}$') {
+        Remove-Item -LiteralPath $resolved -Recurse -Force
+    }
+}
 if (-not $done) { exit 1 }
-$completedTask = if ($machine) { $machineTaskName } else { $taskName }
-Disable-ScheduledTask -TaskName $completedTask | Out-Null
+Disable-ScheduledTask -TaskName $machineTaskName | Out-Null

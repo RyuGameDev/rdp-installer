@@ -3,7 +3,7 @@ const developerTools = (() => {
   const catalog = [
     {id: 'vscode', label: 'Visual Studio Code', group: 'Aplikasi'},
     {id: 'antigravity', label: 'Google Antigravity IDE', group: 'Aplikasi'},
-    {id: 'chatgpt', label: 'ChatGPT Desktop', group: 'Aplikasi', note: 'Memerlukan Microsoft Store dan WinGet pada Windows 10/11.'},
+    {id: 'chatgpt', label: 'ChatGPT Desktop', group: 'Aplikasi', note: 'ChatGPT baru dengan Codex untuk semua akun. Memerlukan Windows 10 build 19041 atau lebih baru dengan dukungan MSIX.'},
     {id: 'node', label: 'Node.js LTS + npm', group: 'Bahasa dan CLI', note: 'Versi Node dikelola dengan nvm-windows.'},
     {id: 'python', label: 'Python + uv', group: 'Bahasa dan CLI', note: 'CPython 3.13. Versi lain bisa dipasang lewat uv.'},
     {id: 'rust', label: 'Rust + Cargo', group: 'Bahasa dan CLI', note: 'Termasuk MSVC Build Tools dan Windows SDK. Unduhan beberapa GB.'},

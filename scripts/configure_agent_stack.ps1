@@ -5,6 +5,7 @@ param(
 )
 
 $AgentStackConfiguration = $null # RDP_AGENT_STACK_CONFIGURATION
+$hermesRuntime = Join-Path $env:ProgramFiles 'RdpInstaller\Hermes'
 
 function Write-AgentJson($Path, $Value) {
     [IO.File]::WriteAllText($Path, ($Value | ConvertTo-Json -Depth 100 -Compress), (New-Object Text.UTF8Encoding($false)))
@@ -64,8 +65,8 @@ function Invoke-AgentProcess($Exe, [string[]]$Arguments, $WorkingDirectory, $Log
 }
 
 function Invoke-AgentHermes([string[]]$Arguments, $Directory, $LogName = 'hermes-command') {
-    $installRoot = Join-Path $env:HERMES_HOME 'hermes-agent'
-    $hermesExe = Join-Path $env:HERMES_HOME 'bin\hermes.exe'
+    $installRoot = $env:HERMES_WEBUI_AGENT_DIR
+    $hermesExe = Join-Path $hermesRuntime 'bin\hermes.exe'
     if (Test-Path $hermesExe) {
         $command = @($hermesExe)
     } else {
@@ -77,7 +78,7 @@ function Invoke-AgentHermes([string[]]$Arguments, $Directory, $LogName = 'hermes
 }
 
 function Get-AgentPython {
-    $hermesPy = (Get-ChildItem -Path (Join-Path $env:HERMES_HOME 'tools') -Recurse -Filter 'python.exe' -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+    $hermesPy = (Get-ChildItem -Path $env:HERMES_RUNTIME_DIR -Recurse -Filter 'python.exe' -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
     if ($hermesPy -and (Test-Path $hermesPy)) { return $hermesPy }
     . (Join-Path $env:HERMES_WEBUI_AGENT_DIR 'scripts\desktop-update\runtime.ps1')
     $command = @(Get-HermesRuntimeCommand -InstallRoot $env:HERMES_WEBUI_AGENT_DIR)
@@ -87,12 +88,13 @@ function Get-AgentPython {
 
 function Set-AgentEnvironment {
     $env:HERMES_HOME = Join-Path $env:LOCALAPPDATA 'hermes'
-    $env:HERMES_WEBUI_AGENT_DIR = Join-Path $env:HERMES_HOME 'hermes-agent'
+    $env:HERMES_RUNTIME_DIR = Join-Path $hermesRuntime 'tools'
+    $env:HERMES_WEBUI_AGENT_DIR = Join-Path $hermesRuntime 'hermes-agent'
     $env:HERMES_WEBUI_STATE_DIR = Join-Path $env:HERMES_HOME 'webui'
-    $env:ANTIGRAVITY_COMMAND = Join-Path $env:LOCALAPPDATA 'agy\bin\agy.exe'
+    $env:ANTIGRAVITY_COMMAND = Join-Path $env:ProgramFiles 'RdpInstaller\bin\agy.exe'
     $env:ANTIGRAVITY_ACCOUNTS_DIR = Join-Path $env:HERMES_HOME 'antigravity-accounts'
     $env:ANTIGRAVITY_ACCOUNTS_FILE = Join-Path $env:HERMES_HOME 'antigravity-accounts.json'
-    $env:PATH = (Split-Path $env:ANTIGRAVITY_COMMAND) + ';' + (Join-Path $env:HERMES_HOME 'bin') + ';' + [Environment]::GetEnvironmentVariable('Path','User') + ';' + $env:PATH
+    $env:PATH = (Split-Path $env:ANTIGRAVITY_COMMAND) + ';' + (Join-Path $hermesRuntime 'bin') + ';' + [Environment]::GetEnvironmentVariable('Path','User') + ';' + $env:PATH
     $env:PYTHONUTF8 = '1'
 }
 
@@ -180,10 +182,7 @@ function Install-AgentStack($Configuration, $Directory, $Bootstrap) {
     Set-AgentStatus $Directory 'installing' 'hermes'
     $hermesMarker = Join-Path $Directory 'hermes-installed.flag'
     if (-not [IO.File]::Exists($hermesMarker)) {
-        $installer = Join-Path $Directory 'hermes-install.ps1'
-        $commit = 'ae2a81ccc00e9b7c06301523e5bb09608397149c'
-        Get-AgentDownload ('https://raw.githubusercontent.com/NousResearch/hermes-agent/' + $commit + '/scripts/install.ps1') $installer '9bd2c1402427414a2ac9a3c3f33c66d78073ba81bb2d15634c13a52e9615d2d7'
-        Invoke-AgentProcess "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" @('-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',$installer,'-NonInteractive','-Commit',$commit,'-HermesHome',$env:HERMES_HOME,'-InstallDir',$env:HERMES_WEBUI_AGENT_DIR,'-SkipBrowser','-SkipComputerUse') $Directory (Join-Path $Directory 'hermes-install')
+        [IO.Directory]::CreateDirectory($env:HERMES_HOME) | Out-Null
         Invoke-AgentHermes @('--version') $Directory
         [IO.File]::WriteAllText($hermesMarker,'v0.23.2')
     }
@@ -210,8 +209,6 @@ function Install-AgentStack($Configuration, $Directory, $Bootstrap) {
     Set-AgentStatus $Directory 'installing' 'oauth'
     $agyMarker = Join-Path $Directory 'antigravity-installed.flag'
     if (-not [IO.File]::Exists($agyMarker)) {
-        [IO.Directory]::CreateDirectory((Split-Path $env:ANTIGRAVITY_COMMAND)) | Out-Null
-        Get-AgentDownload 'https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.14-5302690847260672/windows-x64/cli_windows_x64.exe' $env:ANTIGRAVITY_COMMAND '785548b23242ec9112759bb4b525d94a3d4d2e9868e5cedb9ea34e5ce01dbb00abf5de66c41d8f4903e8a4379445f685483f999ece91867bfbd9d4812760d835' 'SHA512'
         Invoke-AgentHermes @('plugins','install','https://github.com/himanusia/hermes-antigravity-multiaccount','--ref','72612839f89496afd6a65ee58c8c2e9588e800dd','--enable','--force') $Directory 'antigravity-plugin'
         [IO.File]::WriteAllText($agyMarker,'installed')
     }
@@ -367,7 +364,7 @@ function Start-NativeDashboard($Directory) {
     $env:HERMES_DESKTOP_READY_FILE = $readyPath
     [IO.File]::Delete($readyPath)
     $installRoot = $env:HERMES_WEBUI_AGENT_DIR
-    $hermesExe = Join-Path $env:HERMES_HOME 'bin\hermes.exe'
+    $hermesExe = Join-Path $hermesRuntime 'bin\hermes.exe'
     if (Test-Path $hermesExe) {
         $cmd = @($hermesExe)
     } else {
@@ -488,7 +485,12 @@ if ($MyInvocation.InvocationName -ne '.') {
         } elseif ($Mode -eq 'Setup') {
             New-Item -ItemType Directory -Path $directory -Force | Out-Null
             if (-not (Test-Path -LiteralPath (Join-Path $directory 'setup-complete.flag'))) {
-                $env:HERMES_HOME = Join-Path $env:LOCALAPPDATA 'hermes'
+                # The machine worker installs the CLI once. Preserve the private
+                # config and backup until that worker has verified the runtime.
+                if (-not [IO.File]::Exists((Join-Path $hermesRuntime 'ready.flag'))) {
+                    Set-AgentStatus $directory 'installing' 'hermes'
+                    return
+                }
                 Install-AgentStack (Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json) $directory $bootstrap
             }
             $stagedZip = Join-Path $bootstrap 'profile.zip'
