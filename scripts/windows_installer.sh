@@ -24,11 +24,11 @@ DEFAULT_OS_CHOICE="1"
 
 # Preset ISO URLs (Fast direct mirrors / Cloudflare R2 / Internet Archive)
 ISO_WIN10="https://pub-6dbb0a827a924e12aecd6e56406c953b.r2.dev/Windows10Pro.iso"
-ISO_WIN11="https://pub-6dbb0a827a924e12aecd6e56406c953b.r2.dev/Windows11Pro.iso"
+ISO_WIN11="https://software-static.download.prss.microsoft.com/dbazure/888969d5-f34g-4e03-ac9d-1f9786c66749/26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENT_CONSUMER_x64FRE_en-us.iso"
 ISO_TINY10="https://archive.org/download/tiny-10-23-h2-x64/tiny10%2023h2%20x64.iso"
 ISO_TINY11="https://archive.org/download/tiny-11-23-h2-x64/tiny11%2023h2%20x64.iso"
-ISO_SERVER2022="https://pub-6dbb0a827a924e12aecd6e56406c953b.r2.dev/WindowsServer2022.iso"
-ISO_SERVER2025="https://pub-6dbb0a827a924e12aecd6e56406c953b.r2.dev/WindowsServer2025.iso"
+ISO_SERVER2022="https://software-static.download.prss.microsoft.com/sg/download/888969d5-f34g-4e03-ac9d-1f9786c66749/SERVER_EVAL_x64FRE_en-us.iso"
+ISO_SERVER2025="https://software-static.download.prss.microsoft.com/dbazure/998969d5-f34g-4e03-ac9d-1f9786c66749/26100.32230.260111-0550.lt_release_svc_refresh_SERVER_EVAL_x64FRE_en-us.iso"
 
 # Parse CLI arguments if provided
 OS_CHOICE=""

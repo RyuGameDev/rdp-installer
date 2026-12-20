@@ -10,11 +10,11 @@ const { readStartupAsset } = require('../lib/windows-startup');
 
 const OS_MAP = {
   '1': { name: 'Windows 10 Pro (Original)', fallback: 'Windows 10 Pro', iso: 'https://pub-6dbb0a827a924e12aecd6e56406c953b.r2.dev/Windows10Pro.iso' },
-  '2': { name: 'Windows 11 Pro (Original)', fallback: 'Windows 11 Pro', iso: 'https://pub-6dbb0a827a924e12aecd6e56406c953b.r2.dev/Windows11Pro.iso' },
+  '2': { name: 'Windows 11 Pro (Original)', fallback: 'Windows 11 Pro', iso: 'https://software-static.download.prss.microsoft.com/dbazure/888969d5-f34g-4e03-ac9d-1f9786c66749/26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENT_CONSUMER_x64FRE_en-us.iso' },
   '3': { name: 'Tiny10 23H2 x64 (Ringan - Win10)', fallback: 'Windows 10 Pro', iso: 'https://archive.org/download/tiny-10-23-h2-x64/tiny10%2023h2%20x64.iso' },
   '4': { name: 'Tiny11 24H2 x64 (Ringan - Win11)', fallback: 'Windows 11 Pro', iso: 'https://archive.org/download/tiny-11-23-h2-x64/tiny11%2023h2%20x64.iso' },
-  '5': { name: 'Windows Server 2022', fallback: 'Windows Server 2022 SERVERDATACENTER', iso: 'https://pub-6dbb0a827a924e12aecd6e56406c953b.r2.dev/WindowsServer2022.iso' },
-  '6': { name: 'Windows Server 2025 Datacenter', fallback: 'Windows Server 2025 SERVERDATACENTER', iso: 'https://pub-6dbb0a827a924e12aecd6e56406c953b.r2.dev/WindowsServer2025.iso' },
+  '5': { name: 'Windows Server 2022', fallback: 'Windows Server 2022 SERVERDATACENTER', iso: 'https://software-static.download.prss.microsoft.com/sg/download/888969d5-f34g-4e03-ac9d-1f9786c66749/SERVER_EVAL_x64FRE_en-us.iso' },
+  '6': { name: 'Windows Server 2025 Datacenter', fallback: 'Windows Server 2025 SERVERDATACENTER', iso: 'https://software-static.download.prss.microsoft.com/dbazure/998969d5-f34g-4e03-ac9d-1f9786c66749/26100.32230.260111-0550.lt_release_svc_refresh_SERVER_EVAL_x64FRE_en-us.iso' },
   '7': { name: 'Custom Windows ISO', fallback: 'Windows 10 Pro', iso: '' }
 };
 
