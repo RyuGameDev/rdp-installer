@@ -20,6 +20,8 @@ case "$COMPONENT" in
         PS_ARGS=-Unattended
         case "${4:-false}" in true) PS_ARGS="$PS_ARGS -DisableWindowsUpdate" ;; false) ;; *) exit 1 ;; esac
         case "${5:-false}" in true) PS_ARGS="$PS_ARGS -DisableCrashReboot" ;; false) ;; *) exit 1 ;; esac
+        case "${6:-false}" in true) PS_ARGS="$PS_ARGS -DisableAccountLockout" ;; false) ;; *) exit 1 ;; esac
+        case "${7:-false}" in true) PS_ARGS="$PS_ARGS -AutoApproveAdminPrompts" ;; false) ;; *) exit 1 ;; esac
         ;;
     windows-access)
         MARKER=RDP_WINDOWS_ACCESS
@@ -27,6 +29,15 @@ case "$COMPONENT" in
         BAT_FILE=windows-access.bat
         LOG_FILE=windows_access_install.log
         PS_ARGS=-Unattended
+        ;;
+    windows-activation)
+        MARKER=RDP_WINDOWS_ACTIVATION
+        PS_FILE=Windows/System32/config/rdp-activate-windows.ps1
+        PS_BATCH_PATH='%SystemRoot%\System32\config\rdp-activate-windows.ps1'
+        BAT_FILE=windows-activation.bat
+        LOG_FILE=windows_activation.log
+        PS_ARGS=-Unattended
+        [ -s "$4" ] && [ "$(wc -c < "$4")" -eq 29 ] || exit 1
         ;;
     developer-tools)
         MARKER=RDP_DEVELOPER_TOOLS
@@ -80,11 +91,15 @@ while IFS= read -r line || [ -n "$line" ]; do
         cat <<'EOF_STARTUP_INJECTION' >> "$TMP_FILE"
 EOF_PATCH_START
     printf '    # %s_PAYLOAD: bundled locally.\n' "$MARKER"
-    if [ "$COMPONENT" = agent-stack ] || [ "$COMPONENT" = developer-tools ]; then
+    if [ "$COMPONENT" = agent-stack ] || [ "$COMPONENT" = developer-tools ] || [ "$COMPONENT" = windows-activation ]; then
         printf '    rdp_agent_path="$os_dir/%s"\n' "$PS_FILE"
         printf '%s\n' '    if command -v get_path_in_correct_case >/dev/null; then rdp_agent_path=$(get_path_in_correct_case "$rdp_agent_path") || exit 1; fi'
         if [ -n "$PROFILE_ZIP" ]; then
             printf '%s\n' '    cp /configs/rdp-hermes-profile.zip "$(dirname "$rdp_agent_path")/rdp-hermes-profile.zip" || exit 1'
+        fi
+        if [ "$COMPONENT" = windows-activation ]; then
+            printf '%s\n' '    cp /configs/rdp-windows-pro.key "$(dirname "$rdp_agent_path")/rdp-windows-pro.key" || exit 1'
+            printf '%s\n' '    rm -f /configs/rdp-windows-pro.key'
         fi
         printf '    cat <<\047EOF_RDP_STARTUP_PS1\047 > "$rdp_agent_path"\n'
     else
@@ -119,6 +134,9 @@ while IFS= read -r line || [ -n "$line" ]; do
         'chmod a+x $initrd_dir/trans.sh'|'chmod a+x $initrd_dir/trans.sh'[[:space:]]*)
             if [ -n "$PROFILE_ZIP" ]; then
                 printf '    mkdir -p "$initrd_dir/configs" && cp "%s" "$initrd_dir/configs/rdp-hermes-profile.zip" || exit 1\n' "$PROFILE_ZIP" >> "$TMP_REINSTALL"
+            fi
+            if [ "$COMPONENT" = windows-activation ]; then
+                printf '%s\n' '    mkdir -p "$initrd_dir/configs" && cp "$RDP_INSTALLER_BOOT_DIR/windows-pro.key" "$initrd_dir/configs/rdp-windows-pro.key" || exit 1' >> "$TMP_REINSTALL"
             fi
             printf '    sh "%s" "$initrd_dir/trans.sh" || exit 1 # %s_HOOK\n' "$PATCH_FILE" "$MARKER" >> "$TMP_REINSTALL"
             ;;

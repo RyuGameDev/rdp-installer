@@ -97,6 +97,28 @@ Untuk Windows yang sudah terpasang, tombol **Unduh Setup Chrome WARP** menyediak
 
 Referensi: [switch ANGLE Chromium](https://chromium.googlesource.com/chromium/src/+/main/ui/gl/gl_switches.cc), [perbaikan pemilihan WARP](https://chromium.googlesource.com/chromium/src/+/cb1b55a689b912032d11b6c4b20fa29c6db38b2d), [Microsoft WARP](https://learn.microsoft.com/en-us/windows/win32/direct3darticles/directx-warp).
 
+## Penguncian akun lokal
+
+Di **Kredensial RDP Baru**, opsi **Matikan penguncian akun setelah gagal login** kosong secara bawaan. Pilihan ini hanya berlaku untuk instalasi tersebut. Mengganti IP tujuan atau membuka kembali form akan mengosongkan centang.
+
+Jika dicentang, installer mencadangkan ambang awal lalu mengatur [ambang penguncian Windows](https://learn.microsoft.com/en-us/windows/security/threat-protection/security-policy-settings/account-lockout-threshold) ke nol untuk semua akun lokal di VPS. Percobaan login gagal berulang tidak lagi mengunci akun. Gunakan password acak yang unik dan batasi akses RDP serta SSH ke IP tepercaya atau VPN. Skrip pemulihan di bawah mengembalikan ambang awal beserta kebijakan lain yang dicadangkan.
+
+## Persetujuan admin Windows (UAC)
+
+Di **Kredensial RDP Baru**, **Setujui otomatis permintaan admin (UAC)** tidak dicentang secara bawaan. Pilihan ini tidak disimpan di browser dan dikosongkan saat IP atau port SSH tujuan berubah. Periksa ringkasan sebelum melanjutkan.
+
+Jika dipilih, installer mencadangkan pengaturan awal lalu menerapkan kebijakan [Elevate without prompting](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/user-account-control/settings-and-configuration) pada VPS tujuan. Efeknya tetap berlaku setelah restart. **Semua aplikasi yang meminta peningkatan hak dari akun administrator, termasuk aplikasi berbahaya, bisa mendapatkannya tanpa konfirmasi.** Gunakan hanya pada VPS yang aksesnya dikendalikan ketat.
+
+Pilihan ini hanya mengubah persetujuan UAC untuk administrator. Aplikasi biasa tetap perlu meminta peningkatan hak. [Sandbox Windows Codex](https://developers.openai.com/codex/windows/) dan [persetujuan tindakan Codex](https://learn.chatgpt.com/docs/sandboxing/auto-review) tetap berlaku. Kebijakan organisasi dapat membatasi efek pengaturan lokal.
+
+Untuk mengembalikan hanya pengaturan UAC dari cadangan installer, jalankan di PowerShell Administrator pada VPS tujuan.
+
+```powershell
+& C:\configure_windows_policy.ps1 -RestoreAdminPrompts
+```
+
+Jika persetujuan otomatis sudah aktif sebelum instalasi, pemulihan mempertahankan pengaturan saat ini. Opsi `-Restore` di bawah memulihkan seluruh kebijakan yang dicadangkan.
+
 ## Pilihan Windows Update dan restart
 
 Di web, **Matikan Windows Update otomatis dicentang secara bawaan**, sedangkan opsi restart setelah crash tetap tidak dicentang. Keduanya dapat diubah sebelum deploy. Pilihan ikut tampil di ringkasan konfirmasi dan dikirim ke backend Vercel maupun Express. CLI tetap memakai pilihan eksplisit:

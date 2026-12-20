@@ -59,6 +59,17 @@
     for (const [id, box] of toolBoxes) box.checked = saved.developerTools.includes(id);
   }
 
+  // Never carry security exceptions over to another VPS or a restored form.
+  function resetSecurityChoices() {
+    field('disableAccountLockout').checked = false;
+    field('autoApproveAdminPrompts').checked = false;
+  }
+  field('ip').addEventListener('input', resetSecurityChoices);
+  field('sshPort').addEventListener('input', resetSecurityChoices);
+  window.addEventListener('pageshow', resetSecurityChoices);
+
+  window.windowsProductKeyForm = bindWindowsProductKeyForm();
+
   function savePreferences() {
     const values = {authMethod: currentAuthMethod, developerTools: Array.from(toolBoxes).filter(([, el]) => el.checked).map(([id]) => id)};
     for (const key of preferenceFields.text) if (field(key)) values[key] = field(key).value;

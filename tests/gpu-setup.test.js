@@ -153,6 +153,76 @@ for (const enabled of [false, true]) for (const updates of [false, true]) for (c
   });
 }
 
+test('Windows activation is optional, validates before SSH, and only accepts the two Pro images', async () => {
+  const sample = 'AAAAA-BBBBB-CCCCC-DDDDD-EEEEE';
+  for (const [os, key, customIso, expected] of [
+    ['1', '', '', 200], ['2', undefined, '', 200], ['6', '', '', 200],
+    ['1', sample, '', 200], ['2', sample.toLowerCase().replaceAll('-', ''), '', 200],
+    ...['3','4','5','6','7','unknown'].map(os => [os, sample, '', 400]),
+    ['1', sample, 'https://example.test/other.iso', 400], ['2', [sample], '', 400],
+    ['2', sample + '\necho bad', '', 400], ['1', 'invalid', '', 400]
+  ]) {
+    const captured = [];
+    const body = {ip:'192.0.2.10',sshPassword:'test',os,customIso,windowsProductKey:key};
+    await loadApi(captured)({method:'POST',body},{
+      setHeader(){},status(code){assert.equal(code,expected);return this;},
+      json(result){assert.equal(result.success,expected===200);assert.ok(!JSON.stringify(result).includes(sample));}
+    });
+    if (expected === 400) { assert.deepEqual(captured, []); continue; }
+    const [command, input] = captured;
+    assert.ok(!command.includes(sample));
+    assert.equal(input.includes('Menyiapkan windows-activation'), !!key);
+    assert.equal(input.startsWith(sample + '\n#!/usr/bin/env bash'), !!key);
+    if (!key) assert.ok(input.startsWith('#!/usr/bin/env bash'));
+  }
+});
+
+test('a Pro key travels via SSH stdin and a separate protected file, never in script text', async t => {
+  const dir = fixture(t, original);
+  const sample = 'AAAAA-BBBBB-CCCCC-DDDDD-EEEEE';
+  const captured = [];
+  await loadApi(captured)({method:'POST',body:{ip:'192.0.2.10',sshPassword:'test-only',os:'2',enableGpu:false,windowsProductKey:sample}},{
+    setHeader(){},status(code){assert.equal(code,200);return this;},json(data){assert.equal(data.success,true);}
+  });
+  const [command, input] = captured;
+  const runner = input.slice(input.indexOf('\n') + 1);
+  assert.ok(!runner.includes(sample) && !command.includes(sample));
+  assert.ok(command.includes('-eq ' + Buffer.byteLength(runner) + ';'));
+
+  // Exercise the SSH framing against a harmless stand-in, entirely in the fixture.
+  const stub = '#!/bin/sh\numask 077\ncat > windows-pro.key\n';
+  const local = command.replaceAll('/root/','./').replace('/var/log/rdp_install.log','./fixture.log')
+    .replace('nohup /bin/bash', 'sh').replace('2>&1 &)', '2>&1)')
+    .replace('-eq ' + Buffer.byteLength(runner) + ';', '-eq ' + Buffer.byteLength(stub) + ';');
+  assert.doesNotMatch(local, /\/root\/|\/var\/|nohup|reboot/);
+  fs.writeFileSync(path.join(dir,'launch.sh'),local);
+  fs.writeFileSync(path.join(dir,'stream'),input.slice(0,input.indexOf('\n') + 1) + stub);
+  assert.match(run(dir,'cat stream | sh launch.sh'),/LAUNCHED/);
+  assert.equal(fs.readFileSync(path.join(dir,'run_rdp.sh'),'utf8'),stub);
+  assert.equal(fs.readFileSync(path.join(dir,'windows-pro.key'),'utf8'),sample);
+
+  const start = runner.indexOf('echo "[*] Menyiapkan windows-activation..."');
+  const end = runner.indexOf('echo "[*] Menjalankan instalasi Windows..."');
+  assert.ok(start > 0 && end > start);
+  fs.writeFileSync(path.join(dir,'bundle.sh'),runner.slice(start,end));
+  fs.writeFileSync(path.join(dir,'initrd/initrd-network.sh'),'');
+  const output = run(dir,'export RDP_INSTALLER_BOOT_DIR=.; sh bundle.sh && initrd_dir=initrd sh reinstall.sh');
+  assert.ok(!output.includes(sample));
+  const trans = fs.readFileSync(path.join(dir,'initrd/trans.sh'),'utf8');
+  assert.ok(!trans.includes(sample));
+  fs.writeFileSync(path.join(dir,'mounted.sh'),trans.replaceAll('/configs/rdp-windows-pro.key','initrd/configs/rdp-windows-pro.key'));
+  const target = path.join(dir,'windows/Windows/System32/config');
+  fs.mkdirSync(target,{recursive:true});
+  run(dir,'os_dir=windows sh mounted.sh');
+  assert.equal(fs.readFileSync(path.join(target,'rdp-windows-pro.key'),'utf8'),sample);
+  assert.ok(!fs.existsSync(path.join(dir,'initrd/configs/rdp-windows-pro.key')));
+  const bat = fs.readFileSync(path.join(dir,'windows/windows-activation.bat'),'utf8');
+  const ps = fs.readFileSync(path.join(target,'rdp-activate-windows.ps1'),'utf8');
+  assert.ok(!bat.includes(sample) && !ps.includes(sample));
+  assert.match(bat, /\\System32\\config\\rdp-activate-windows\.ps1" -Unattended/);
+  assert.match(ps, /Invoke-CimMethod.*InstallProductKey/);
+});
+
 test('selected developer tools travel through API, initrd and protected Windows startup file', async t => {
   const captured = [];
   const options = {ip:'192.0.2.10',sshPassword:'test-only',rdpUser:'Code.User',
@@ -309,10 +379,130 @@ test('policy options default to off and accept only explicit true values', () =>
   assert.equal(buildWindowsPolicyPatchSnippet(), '');
 });
 
-for (const [updates, crash] of [[true, false], [false, true], [true, true]]) {
-  test(`policy and Chrome hooks coexist: update=${updates}, crash=${crash}`, t => {
+test('lockout and UAC choices start unchecked and only apply to the confirmed installation', async () => {
+  const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
+  for (const id of ['disableAccountLockout', 'autoApproveAdminPrompts']) {
+    const input = html.match(new RegExp('<input[^>]+id="' + id + '"[^>]*>'))[0];
+    assert.match(input, /type="checkbox"/);
+    assert.match(input, /autocomplete="off"/);
+    assert.doesNotMatch(input, /\bchecked\b/);
+    assert.ok(!require('../public/install-history').preferenceFields.checks.includes(id));
+  }
+  const fields = {};
+  const field = id => fields[id] ??= {value:'', checked:false, classList:{add(){},remove(){}}};
+  field('ip').value = '192.0.2.10';
+  field('sshPassword').value = 'fixture-only';
+  field('sshUser').value = 'root';
+  field('rdpPassword').value = 'fixture-only';
+  let request, session;
+  const ctx = vm.createContext({
+    FormData:class { get(id){return field(id).value;} getAll(){return [];} },
+    document:{getElementById:field, querySelectorAll:()=>[], querySelector:()=>null},
+    agentStackForm:{read:async()=>({}),summary:()=>''}, developerTools:{labels:()=>[]},
+    browserHistory:{start(value){session=value;return {url:'/console'};}}, window:{location:{}},
+    fetch:async (url,opts)=>{request=JSON.parse(opts.body);return {status:200,json:async()=>({success:true})};},
+    alert(message){throw Error(message);}
+  });
+  vm.runInContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],ctx);
+  for (const [selected, auto] of [[false,false],[true,false],[false,true],[true,true],[false,false]]) {
+    if (selected) field('disableAccountLockout').checked = true;
+    if (auto) field('autoApproveAdminPrompts').checked = true;
+    vm.runInContext('showConfirmModal()',ctx);
+    assert.equal(field('sumLockout').textContent, selected ? 'Nonaktif untuk semua akun lokal' : 'Bawaan Windows');
+    assert.equal(field('sumAdminPrompts').textContent, auto ? 'Otomatis untuk semua admin' : 'Bawaan Windows');
+    assert.equal(field('sumAdminPrompts').className, auto ? 'policy-warning' : '');
+    await vm.runInContext('submitInstall()',ctx);
+    assert.equal(request.disableAccountLockout, selected ? true : undefined);
+    assert.equal(request.autoApproveAdminPrompts, auto ? true : undefined);
+    assert.equal(session.disableAccountLockout, undefined);
+    assert.equal(session.autoApproveAdminPrompts, undefined);
+    assert.equal(field('disableAccountLockout').checked, false);
+    assert.equal(field('autoApproveAdminPrompts').checked, false);
+  }
+});
+
+test('changing the target or restoring a page clears security exceptions', () => {
+  const fields = new Map();
+  const field = id => {
+    if (!fields.has(id)) fields.set(id, new EventTarget());
+    return fields.get(id);
+  };
+  field('installForm').querySelectorAll = () => [];
+  field('jobHistoryList').replaceChildren = () => {};
+  const window = Object.assign(new EventTarget(), {location:{search:'?setup=1'}});
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'public/installer-form.js'), 'utf8'), {
+    window, URLSearchParams, document:{getElementById:field},
+    browserHistory:{open:()=>null, getPreferences:()=>null, list:()=>[]},
+    developerTools:{catalog:[]}, bindWindowsProductKeyForm:()=>({})
+  });
+  for (const [target, event] of [[field('ip'),'input'], [field('sshPort'),'input'], [window,'pageshow']]) {
+    field('disableAccountLockout').checked = true;
+    field('autoApproveAdminPrompts').checked = true;
+    target.dispatchEvent(new Event(event));
+    assert.equal(field('disableAccountLockout').checked, false);
+    assert.equal(field('autoApproveAdminPrompts').checked, false);
+  }
+});
+
+test('UAC auto-approval needs explicit boolean consent and is independent of the other policies', async t => {
+  const body = {ip:'192.0.2.10',sshPassword:'fixture-only',disableWindowsUpdate:false,disableCrashReboot:false,enableGpu:false,enableSsh:false};
+  for (const choice of [undefined, null, false, 'false', 'true', 1, [], {}, true]) {
+    const captured = [];
+    await loadApi(captured)({method:'POST',body:{...body,autoApproveAdminPrompts:choice}},{
+      setHeader(){},status(code){assert.equal(code,200);return this;},
+      json(result){assert.equal(result.data.autoApproveAdminPrompts, choice===true);}
+    });
+    const runner = captured[1];
+    assert.equal(runner.includes('function Set-RdpWindowsPolicy'), choice===true);
+    if (choice===true) assert.ok(runner.includes(buildWindowsPolicyPatchSnippet({autoApproveAdminPrompts:true})));
+  }
+  for (const combined of [false,true]) {
     const dir = fixture(t, original);
-    const options = { disableWindowsUpdate: updates, disableCrashReboot: crash };
+    const snippet = buildWindowsPolicyPatchSnippet({autoApproveAdminPrompts:true,
+      disableWindowsUpdate:combined, disableCrashReboot:combined, disableAccountLockout:combined});
+    fs.writeFileSync(path.join(dir,'bundle.sh'),snippet);
+    run(dir,'sh bundle.sh');
+    run(dir,'sh ' + quote(patcher(dir)) + ' initrd/trans.sh');
+    fs.mkdirSync(path.join(dir,'windows'));
+    run(dir,'os_dir=windows sh initrd/trans.sh');
+    const bat = fs.readFileSync(path.join(dir,'windows/windows-policy.bat'),'utf8');
+    assert.match(bat, / -AutoApproveAdminPrompts /);
+    for (const option of ['DisableWindowsUpdate','DisableCrashReboot','DisableAccountLockout']) {
+      assert.equal(bat.includes('-' + option), combined);
+    }
+    assert.doesNotMatch(bat, /-Restore/);
+  }
+});
+
+test('only an explicit opt-in can pass the standalone lockout switch from the API to Windows', async t => {
+  const body = {ip:'192.0.2.10',sshPassword:'fixture-only',disableWindowsUpdate:false,disableCrashReboot:false,enableGpu:false,enableSsh:false};
+  for (const choice of [undefined, false, 'false', 'true', 1, [], {}, true]) {
+    const captured = [];
+    await loadApi(captured)({method:'POST',body:{...body,disableAccountLockout:choice}},{
+      setHeader(){},status(code){assert.equal(code,200);return this;},
+      json(result){assert.equal(result.data.disableAccountLockout, choice===true);}
+    });
+    const runner = captured[1];
+    assert.equal(runner.includes('function Set-RdpWindowsPolicy'),choice===true);
+    if (choice !== true) continue;
+    const dir = fixture(t, original);
+    const snippet = buildWindowsPolicyPatchSnippet({disableAccountLockout:true});
+    assert.ok(runner.includes(snippet));
+    fs.writeFileSync(path.join(dir,'bundle.sh'),snippet);
+    run(dir,'sh bundle.sh');
+    run(dir,'sh ' + quote(patcher(dir)) + ' initrd/trans.sh');
+    fs.mkdirSync(path.join(dir,'windows'));
+    run(dir,'os_dir=windows sh initrd/trans.sh');
+    const bat = fs.readFileSync(path.join(dir,'windows/windows-policy.bat'),'utf8');
+    assert.match(bat, /-Unattended -DisableAccountLockout /);
+    assert.doesNotMatch(bat, /-DisableWindowsUpdate|-DisableCrashReboot|-AutoApproveAdminPrompts/);
+  }
+});
+
+for (const lockout of [false, true]) for (const [updates, crash] of [[true, false], [false, true], [true, true]]) {
+  test(`policy and Chrome hooks coexist: update=${updates}, crash=${crash}, lockout=${lockout}`, t => {
+    const dir = fixture(t, original);
+    const options = { disableWindowsUpdate: updates, disableCrashReboot: crash, disableAccountLockout: lockout };
     fs.writeFileSync(path.join(dir, 'bundle.sh'), buildWindowsPolicyPatchSnippet(options) + buildGpuPatchSnippet());
     run(dir, 'sh bundle.sh');
     const reinstall = fs.readFileSync(path.join(dir, 'reinstall.sh'), 'utf8');
@@ -328,6 +518,8 @@ for (const [updates, crash] of [[true, false], [false, true], [true, true]]) {
     const bat = fs.readFileSync(path.join(dir, 'windows/windows-policy.bat'), 'utf8');
     assert.equal(bat.includes('-DisableWindowsUpdate'), updates);
     assert.equal(bat.includes('-DisableCrashReboot'), crash);
+    assert.equal(bat.includes('-DisableAccountLockout'), lockout);
+    assert.doesNotMatch(bat, /-AutoApproveAdminPrompts/);
     assert.equal(fs.readFileSync(path.join(dir, 'windows/configure_windows_policy.ps1'), 'utf8'), getWindowsPolicyScript() + '\n\n');
   });
 }

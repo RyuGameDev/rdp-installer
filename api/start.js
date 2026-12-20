@@ -6,7 +6,8 @@ const { normalizeInstall, shellQuote } = require('../lib/install-options');
 const { createNotification } = require('../lib/notifications');
 const { buildWindowsAccessPatchSnippet } = require('../lib/windows-access');
 const { buildAgentStackPatchSnippet } = require('../lib/agent-stack');
-const { readStartupAsset } = require('../lib/windows-startup');
+const { readStartupAsset, buildStartupPatchSnippet } = require('../lib/windows-startup');
+const { normalizeWindowsProductKey } = require('../public/windows-product-key');
 
 const OS_MAP = {
   '1': { name: 'Windows 10 Pro (Original)', fallback: 'Windows 10 Pro', iso: 'https://pub-6dbb0a827a924e12aecd6e56406c953b.r2.dev/Windows10Pro.iso' },
@@ -33,10 +34,13 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ success: false, message: 'Method Not Allowed' });
   }
 
-  let options, notification, osData;
+  let options, notification, osData, productKey;
   try {
     const clientIp = process.env.VERCEL === '1' ? req.headers?.['x-forwarded-for'] : req.socket?.remoteAddress;
-    options = normalizeInstall(req.body, clientIp);
+    // Never pass the key to the job, notifications, or unrelated startup payloads.
+    const { windowsProductKey, ...input } = req.body || {};
+    options = normalizeInstall(input, clientIp);
+    productKey = normalizeWindowsProductKey(windowsProductKey, options.os, options.customIso);
     osData = OS_MAP[options.os || '1'] || OS_MAP['1'];
     notification = createNotification({ ...options, osName: osData.name });
   } catch (err) {
@@ -71,15 +75,26 @@ module.exports = async function handler(req, res) {
   const gpuPatchSnippet = gpuActive ? buildGpuPatchSnippet() : '';
   const updateDisabled = isEnabled(disableWindowsUpdate);
   const crashRebootDisabled = isEnabled(disableCrashReboot);
-  const policyPatchSnippet = buildWindowsPolicyPatchSnippet({ disableWindowsUpdate: updateDisabled, disableCrashReboot: crashRebootDisabled });
+  const policyPatchSnippet = buildWindowsPolicyPatchSnippet({
+    disableWindowsUpdate: updateDisabled, disableCrashReboot: crashRebootDisabled,
+    disableAccountLockout: options.disableAccountLockout,
+    autoApproveAdminPrompts: options.autoApproveAdminPrompts
+  });
   const accessPatchSnippet = buildWindowsAccessPatchSnippet({ ...options, ...notification });
   const agentPatchSnippet = buildAgentStackPatchSnippet(options);
+  const activationPatchSnippet = productKey
+    ? buildStartupPatchSnippet('windows-activation', readStartupAsset('activate_windows_pro.ps1'), '"$RDP_INSTALLER_BOOT_DIR/windows-pro.key"')
+    : '';
 
   // Background script to deploy on remote VPS
   const runnerScript = `#!/usr/bin/env bash
 set -eu
 trap 'echo "[RDP_INSTALL_FAILED]"' ERR
 umask 077
+RDP_INSTALLER_BOOT_DIR=$(mktemp -d /tmp/rdp-boot.XXXXXXXX)
+export RDP_INSTALLER_BOOT_DIR
+trap 'rm -rf -- "$RDP_INSTALLER_BOOT_DIR"' EXIT
+${productKey ? 'cat > "$RDP_INSTALLER_BOOT_DIR/windows-pro.key"\nexec < /dev/null' : ''}
 export DEBIAN_FRONTEND=noninteractive
 LOG_FILE="/var/log/rdp_install.log"
 exec 1>> "$LOG_FILE"
@@ -113,9 +128,6 @@ fi
 echo "[✓] Dependencies selesai"
 echo "[*] Mendownload script reinstall..."
 echo "⬇️ Downloading reinstall script..."
-RDP_INSTALLER_BOOT_DIR=$(mktemp -d /tmp/rdp-boot.XXXXXXXX)
-export RDP_INSTALLER_BOOT_DIR
-trap 'rm -rf -- "$RDP_INSTALLER_BOOT_DIR"' EXIT
 cat > "$RDP_INSTALLER_BOOT_DIR/linode_disk.sh" <<'RDP_DISK_HELPER'
 ${readStartupAsset('linode_disk.sh')}
 RDP_DISK_HELPER
@@ -128,6 +140,7 @@ ${policyPatchSnippet}
 ${accessPatchSnippet}
 ${buildDeveloperToolsPatchSnippet(options)}
 ${agentPatchSnippet}
+${activationPatchSnippet}
 ${gpuPatchSnippet}
 echo "[*] Menjalankan instalasi Windows..."
 echo "🚀 Running Windows installer..."
@@ -181,7 +194,10 @@ reboot
       // Create script and trigger in detached background nohup
       // Stream via stdin: uploads must not exceed the SSH exec/OS argument limit.
       const length = Buffer.byteLength(runnerScript, 'utf8');
-      const startCmd = `set -e; umask 077; tmp=$(mktemp /root/.rdp-runner.XXXXXX); trap 'rm -f "$tmp"' EXIT; cat > "$tmp"; test "$(wc -c < "$tmp")" -eq ${length}; chmod 700 "$tmp"; mv -f "$tmp" /root/run_rdp.sh; > /var/log/rdp_install.log; (nohup /bin/bash /root/run_rdp.sh < /dev/null > /dev/null 2>&1 &); echo "LAUNCHED"`;
+      // Split the optional first line off the SSH stream. No key in argv or run_rdp.sh.
+      const readKey = productKey ? 'IFS= read -r pro_key; ' : '';
+      const launch = productKey ? 'printf "%s" "$pro_key" | nohup /bin/bash /root/run_rdp.sh' : 'nohup /bin/bash /root/run_rdp.sh < /dev/null';
+      const startCmd = `set -e; umask 077; ${readKey}tmp=$(mktemp /root/.rdp-runner.XXXXXX); trap 'rm -f "$tmp"' EXIT; cat > "$tmp"; test "$(wc -c < "$tmp")" -eq ${length}; chmod 700 "$tmp"; mv -f "$tmp" /root/run_rdp.sh; > /var/log/rdp_install.log; (${launch} > /dev/null 2>&1 &); echo "LAUNCHED"`;
 
       conn.exec(startCmd, (err, stream) => {
         if (err) {
@@ -198,7 +214,7 @@ reboot
           if (output.includes('LAUNCHED')) resolve(output);
           else reject(new Error('Peluncuran installer gagal.'));
         });
-        stream.end(runnerScript);
+        stream.end(productKey ? productKey + '\n' + runnerScript : runnerScript);
       });
     });
 
@@ -240,6 +256,8 @@ reboot
         developerTools: options.developerTools,
         disableWindowsUpdate: updateDisabled,
         disableCrashReboot: crashRebootDisabled,
+        disableAccountLockout: options.disableAccountLockout,
+        autoApproveAdminPrompts: options.autoApproveAdminPrompts,
         enableSsh,
         windowsSshPort,
         enableAgentStack: options.enableAgentStack,

@@ -242,6 +242,8 @@
 
     .field-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .field-heading .input-action-btn { position: static; }
+    .field label.remember-product-key { gap: 7px; cursor: pointer; }
+    .remember-product-key input { accent-color: var(--primary); }
 
     .input-box {
       position: relative;
@@ -679,6 +681,8 @@
       padding: 3px 0;
     }
     .summary-line span:first-child { color: var(--text-dim); }
+    #sumLockout, #sumAdminPrompts { margin-left: 10px; text-align: right; }
+    .summary-line .policy-warning { color: #fca5a5; }
 
     .modal-actions {
       display: grid;
@@ -900,6 +904,27 @@
           </label>
         </div>
 
+        <div id="windowsProductKeyWrap" style="margin-top:16px">
+          <div class="field">
+            <label for="windowsProductKey">
+              <span>Product key Windows Pro</span>
+              <span class="hint">Opsional</span>
+            </label>
+            <div class="input-box">
+              <input type="password" id="windowsProductKey" class="mono" autocomplete="off" spellcheck="false"
+                placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" aria-describedby="windowsProductKeyHelp">
+            </div>
+            <div class="field-heading">
+              <label class="remember-product-key">
+                <input type="checkbox" id="rememberWindowsProductKey" autocomplete="off">
+                Ingat key di browser ini
+              </label>
+              <button type="button" class="input-action-btn" id="forgetWindowsProductKey" hidden>Lupakan key</button>
+            </div>
+            <p class="gpu-desc" id="windowsProductKeyHelp" role="status">Kosongkan jika ingin aktivasi nanti. Simpan key hanya di perangkat pribadi.</p>
+          </div>
+        </div>
+
         <!-- Custom ISO (Hidden by default) -->
         <div id="customIsoWrap" style="display:none; margin-top: 14px;">
           <div class="field">
@@ -943,6 +968,22 @@
             <button type="button" class="input-action-btn" onclick="genPass()">Acak</button>
           </div>
         </div>
+        <label class="gpu-toggle-card" style="margin-top:12px">
+          <input type="checkbox" id="disableAccountLockout" name="disableAccountLockout" autocomplete="off">
+          <div class="gpu-checkbox"><svg class="check-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg></div>
+          <div class="gpu-toggle-info">
+            <div class="gpu-title"><span>Matikan penguncian akun setelah gagal login</span></div>
+            <div class="gpu-desc">Berlaku untuk semua akun lokal di VPS ini. Windows tidak akan mengunci akun meski password terus ditebak. Gunakan password acak dan batasi RDP serta SSH ke IP tepercaya.</div>
+          </div>
+        </label>
+        <label class="gpu-toggle-card" style="margin-top:12px">
+          <input type="checkbox" id="autoApproveAdminPrompts" name="autoApproveAdminPrompts" autocomplete="off" aria-describedby="adminPromptWarning">
+          <span class="gpu-checkbox" aria-hidden="true"><svg class="check-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+          <span class="gpu-toggle-info">
+            <span class="gpu-title">Setujui otomatis permintaan admin (UAC)</span>
+            <span class="gpu-desc" id="adminPromptWarning">Berlaku untuk semua administrator di VPS ini. Aplikasi yang meminta hak admin, termasuk aplikasi berbahaya, bisa mendapatkannya tanpa konfirmasi Windows. Izin dan sandbox Codex tetap berlaku.</span>
+          </span>
+        </label>
       </section>
 
       <!-- Section 4: Software GPU & Optimasi -->
@@ -1175,6 +1216,8 @@
         <div class="summary-line"><span>OS:</span><strong id="sumOs">-</strong></div>
         <div class="summary-line"><span>RDP User:</span><strong id="sumUser">-</strong></div>
         <div class="summary-line"><span>RDP Port:</span><strong id="sumPort">-</strong></div>
+        <div class="summary-line"><span>Penguncian akun</span><strong id="sumLockout">Bawaan Windows</strong></div>
+        <div class="summary-line"><span>Persetujuan UAC</span><strong id="sumAdminPrompts">Bawaan Windows</strong></div>
         <div class="summary-line"><span>Chrome WARP:</span><strong id="sumGpu">Aktif</strong></div>
         <div class="summary-line"><span>Update otomatis:</span><strong id="sumUpdates">Bawaan Windows</strong></div>
         <div class="summary-line"><span>Restart setelah crash:</span><strong id="sumCrash">Bawaan Windows</strong></div>
@@ -1193,6 +1236,7 @@
   <div class="toast" id="toastBox"></div>
 
   <script src="/agent-stack.js"></script>
+  <script src="/windows-product-key.js"></script>
   <script src="/developer-tools.js"></script>
   <script src="/install-events.js"></script>
   <script src="/install-history.js"></script>
@@ -1304,6 +1348,17 @@
         return;
       }
 
+      const productKey = document.getElementById('windowsProductKey');
+      const useProductKey = productKey && !productKey.disabled && productKey.value.trim();
+      if (useProductKey) {
+        try { normalizeWindowsProductKey(productKey.value); }
+        catch (error) {
+          productKey.focus();
+          showToast(error.message);
+          return;
+        }
+      }
+
       try {
         document.getElementById('sumAgent').textContent = agentStackForm.summary();
         const picked = new FormData(document.getElementById('installForm')).getAll('developerTools');
@@ -1330,9 +1385,17 @@
       }
 
       document.getElementById('sumIp').textContent = ip;
-      document.getElementById('sumOs').textContent = osName;
+      document.getElementById('sumOs').textContent = osName + (useProductKey ? ' · dengan product key' : '');
       document.getElementById('sumUser').textContent = rdpUser;
       document.getElementById('sumPort').textContent = rdpPort;
+      const lockoutSummary = document.getElementById('sumLockout');
+      const disableLockout = document.getElementById('disableAccountLockout').checked;
+      lockoutSummary.textContent = disableLockout ? 'Nonaktif untuk semua akun lokal' : 'Bawaan Windows';
+      lockoutSummary.className = disableLockout ? 'policy-warning' : '';
+      const adminSummary = document.getElementById('sumAdminPrompts');
+      const autoApprove = document.getElementById('autoApproveAdminPrompts').checked;
+      adminSummary.textContent = autoApprove ? 'Otomatis untuk semua admin' : 'Bawaan Windows';
+      adminSummary.className = autoApprove ? 'policy-warning' : '';
       document.getElementById('sumGpu').textContent = isGpu ? 'Aktif (ANGLE/WARP)' : 'Nonaktif';
       document.getElementById('sumUpdates').textContent = document.getElementById('disableWindowsUpdate').checked ? 'Dinonaktifkan' : 'Bawaan Windows';
       document.getElementById('sumCrash').textContent = document.getElementById('disableCrashReboot').checked ? 'Dinonaktifkan' : 'Bawaan Windows';
@@ -1389,7 +1452,18 @@
       };
 
       try {
+        // Keep the key out of browser history, backup uploads and the URL.
+        const productKey = document.getElementById('windowsProductKey');
+        const key = productKey && !productKey.disabled && ['1','2'].includes(payload.os) && !payload.customIso && productKey.value?.trim();
+        const lockout = document.getElementById('disableAccountLockout');
+        const disableLockout = lockout?.checked === true;
+        const adminPrompts = document.getElementById('autoApproveAdminPrompts');
+        const autoApprove = adminPrompts?.checked === true;
         Object.assign(payload, await agentStackForm.read(payload, message => { btn.textContent = message; }));
+        if (disableLockout) payload.disableAccountLockout = true;
+        if (autoApprove) payload.autoApproveAdminPrompts = true;
+        if (key) payload.windowsProductKey = key;
+        await window.windowsProductKeyForm?.settled();
         btn.textContent = 'Memulai instalasi...';
         let res = await fetch('/api/start', {
           method: 'POST',
@@ -1407,6 +1481,9 @@
 
         const data = await res.json();
         if (data.success) {
+          if (productKey) productKey.value = '';
+          if (lockout) lockout.checked = false;
+          if (adminPrompts) adminPrompts.checked = false;
           session.startTime = data.data?.startedAt || session.startTime;
           session.authMethod = currentAuthMethod;
           const {url} = browserHistory.start(session);

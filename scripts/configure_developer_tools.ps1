@@ -4,6 +4,8 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $machineTaskName = 'RdpInstaller-DeveloperToolsMachine'
 $machineTools = @('git','vscode','go','php','node','python','antigravity','chatgpt','hermes','rust')
+$devWorkerPath = $PSCommandPath
+$hermesCommit = 'ae2a81ccc00e9b7c06301523e5bb09608397149c'
 $toolRoot = Join-Path $env:ProgramFiles 'RdpInstaller'
 $sharedBin = Join-Path $toolRoot 'bin'
 $chatGPTFamily = 'OpenAI.Codex_2p2nqsd0c76g0'
@@ -56,6 +58,13 @@ function Merge-DevPath([string]$Current, [string]$Directory) {
 
 function Add-DevPath($Directory) {
     if (-not [IO.Directory]::Exists($Directory)) { throw "Folder belum tersedia: $Directory" }
+    # Workers resolve commands locally. Only the coordinator merges their
+    # directories into HKLM, between installers that can also change PATH.
+    if ($null -ne $script:devJobPaths) {
+        $env:Path = Merge-DevPath $env:Path $Directory
+        $script:devJobPaths.Add($Directory)
+        return
+    }
     # Preserve unexpanded entries such as %SystemRoot% and the registry value type.
     $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Control\Session Manager\Environment', $true)
     try {
@@ -94,12 +103,35 @@ function Get-DevFile($Uri, $Path, $Hash, $Algorithm = 'SHA256') {
     }
 }
 
+function Save-DevDownloads($Id, $Work) {
+    # Finish and validate each tool's own files before opening an install slot.
+    switch ($Id) {
+        'node' {
+            Get-DevFile 'https://github.com/nvm-windows/nvm/releases/download/1.2.2/nvm-noinstall.zip' (Join-Path $Work 'nvm.zip') '74232ea51c060ecd44ecf2cebee314ed9e3f6da56e1f9484d8d46c4e8bb6ae0e'
+        }
+        'antigravity' {
+            Get-DevFile 'https://edgedl.me.gvt1.com/edgedl/release2/j0qc3/antigravity/stable/2.10.0-5643617398816768/windows-x64/Antigravity%20IDE.exe' (Join-Path $Work 'antigravity-ide.exe') '9e15b8febad544327855a006c91245f95355a3187028a7e3d7982489e5a41e3d'
+        }
+        'chatgpt' {
+            if (Get-DevChatGPTProvisioning) { return }
+            # The Store-signed build and license are validated by Windows at provisioning.
+            Get-DevFile 'https://persistent.oaistatic.com/codex-app-prod/ChatGPT-x64.msix' (Join-Path $Work 'ChatGPT.msix')
+            Get-DevFile 'https://persistent.oaistatic.com/codex-app-prod/ChatGPT-License.xml' (Join-Path $Work 'ChatGPT-License.xml')
+        }
+        'hermes' {
+            Get-DevFile ('https://raw.githubusercontent.com/NousResearch/hermes-agent/' + $hermesCommit + '/scripts/install.ps1') (Join-Path $Work 'hermes-install.ps1') '9bd2c1402427414a2ac9a3c3f33c66d78073ba81bb2d15634c13a52e9615d2d7'
+            Get-DevFile 'https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.14-5302690847260672/windows-x64/cli_windows_x64.exe' (Join-Path $Work 'agy.exe') '785548b23242ec9112759bb4b525d94a3d4d2e9868e5cedb9ea34e5ce01dbb00abf5de66c41d8f4903e8a4379445f685483f999ece91867bfbd9d4812760d835' 'SHA512'
+        }
+    }
+}
+
 function Get-DevChocolatey {
     $choco = Join-Path $env:ProgramData 'chocolatey\bin\choco.exe'
     if (Test-Path -LiteralPath $choco) { return $choco }
     # A failed bootstrap affects every Chocolatey package. Retry in the next worker.
-    if ($script:bootstrapAttempted) { throw 'Chocolatey belum tersedia.' }
-    $script:bootstrapAttempted = $true
+    $attempt = Join-Path $script:devRunFolder 'chocolatey.attempted'
+    if ([IO.File]::Exists($attempt)) { throw 'Chocolatey belum tersedia.' }
+    [IO.File]::WriteAllText($attempt, '')
     # SHA512 published in the Chocolatey Community feed for the bootstrap package.
     $version = '2.7.5'
     $digest = 'C2j3yz9DVctC6QhP7F74Qe1FScJ/5WpZXJaY0acjfFxspD8lrUFpEPM7sPMmXP7jK1NYW8J7soq8swX5NihyQQ=='
@@ -158,10 +190,6 @@ function Install-DevChatGPT($Work) {
     if (-not $app) {
         $msix = Join-Path $Work 'ChatGPT.msix'
         $license = Join-Path $Work 'ChatGPT-License.xml'
-        # Official, rolling Store-signed build. Windows validates the package
-        # signature and offline license when provisioning the online image.
-        Get-DevFile 'https://persistent.oaistatic.com/codex-app-prod/ChatGPT-x64.msix' $msix
-        Get-DevFile 'https://persistent.oaistatic.com/codex-app-prod/ChatGPT-License.xml' $license
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         $archive = [IO.Compression.ZipFile]::OpenRead($msix)
         try {
@@ -200,7 +228,6 @@ function Install-DevNode($Work) {
     $root = Join-Path $toolRoot 'nvm'
     $link = Join-Path $toolRoot 'nodejs'
     $archive = Join-Path $Work 'nvm.zip'
-    Get-DevFile 'https://github.com/nvm-windows/nvm/releases/download/1.2.2/nvm-noinstall.zip' $archive '74232ea51c060ecd44ecf2cebee314ed9e3f6da56e1f9484d8d46c4e8bb6ae0e'
     Expand-Archive -LiteralPath $archive -DestinationPath $root -Force
     $settings = @("root: $root", "path: $link", 'arch: 64', 'proxy: none')
     [IO.File]::WriteAllLines((Join-Path $root 'settings.txt'),$settings,[Text.UTF8Encoding]::new($false))
@@ -271,7 +298,6 @@ function Install-DevAntigravity($Work) {
     # different product. Force a trusted destination even on a user build.
     $root = Join-Path $toolRoot 'Antigravity IDE'
     $setup = Join-Path $Work 'antigravity-ide.exe'
-    Get-DevFile 'https://edgedl.me.gvt1.com/edgedl/release2/j0qc3/antigravity/stable/2.10.0-5643617398816768/windows-x64/Antigravity%20IDE.exe' $setup '9e15b8febad544327855a006c91245f95355a3187028a7e3d7982489e5a41e3d'
     $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /ALLUSERS /NOCLOSEAPPLICATIONS /NORESTARTAPPLICATIONS /MERGETASKS="!runcode" /DIR="' + $root + '"'
     $proc = Start-Process -FilePath $setup -ArgumentList $arguments -WindowStyle Hidden -PassThru
     # Wait for the installer, not unrelated IDE processes in logged-on sessions.
@@ -295,9 +321,8 @@ function Install-DevHermes($Work) {
     $root = Join-Path $toolRoot 'Hermes'
     $source = Join-Path $root 'hermes-agent'
     $exe = Join-Path $root 'bin\hermes.exe'
-    $commit = 'ae2a81ccc00e9b7c06301523e5bb09608397149c'
+    $commit = $hermesCommit
     $installer = Join-Path $Work 'hermes-install.ps1'
-    Get-DevFile ('https://raw.githubusercontent.com/NousResearch/hermes-agent/' + $commit + '/scripts/install.ps1') $installer '9bd2c1402427414a2ac9a3c3f33c66d78073ba81bb2d15634c13a52e9615d2d7'
     $env:HERMES_RUNTIME_DIR = Join-Path $root 'tools'
     try {
         Invoke-DevCommand "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" @('-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',$installer,'-NonInteractive','-Commit',$commit,'-HermesHome',$root,'-InstallDir',$source,'-SkipBrowser','-SkipComputerUse')
@@ -308,7 +333,6 @@ function Install-DevHermes($Work) {
     }
     [IO.Directory]::CreateDirectory($sharedBin) | Out-Null
     $agy = Join-Path $sharedBin 'agy.exe'
-    Get-DevFile 'https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.14-5302690847260672/windows-x64/cli_windows_x64.exe' (Join-Path $Work 'agy.exe') '785548b23242ec9112759bb4b525d94a3d4d2e9868e5cedb9ea34e5ce01dbb00abf5de66c41d8f4903e8a4379445f685483f999ece91867bfbd9d4812760d835' 'SHA512'
     Copy-Item -LiteralPath (Join-Path $Work 'agy.exe') -Destination $agy -Force
     Write-DevLauncher 'hermes.cmd' @(
         'if not defined HERMES_HOME set "HERMES_HOME=%LOCALAPPDATA%\hermes"',
@@ -352,25 +376,165 @@ function Install-DevTool($Id, $Work) {
     }
 }
 
+function Get-DevLimits($Os, [int]$Cores = [Environment]::ProcessorCount) {
+    # CIM reports KiB. Allow for reserved RAM on nominal 4 and 8 GiB VPSes,
+    # but reduce concurrency when other first-boot tasks already occupy it.
+    $total = [long]$Os.TotalVisibleMemorySize * 1KB
+    $free = [long]$Os.FreePhysicalMemory * 1KB
+    if ($Cores -ge 4 -and $total -ge 7.5GB -and $free -ge 4GB) {
+        return @{ Downloads = 4; Installs = 3 }
+    }
+    if ($Cores -ge 2 -and $total -ge 3.5GB -and $free -ge 1.5GB) {
+        return @{ Downloads = 2; Installs = 2 }
+    }
+    return @{ Downloads = 1; Installs = 1 }
+}
+
+function Complete-DevTool($Id, $Directory, $Paths) {
+    foreach ($path in $Paths) { Add-DevPath $path }
+    $marker = Join-Path $Directory ($Id + '.machine.done')
+    [IO.File]::WriteAllText($marker, [DateTime]::UtcNow.ToString('o'))
+    Write-Host "[$(Get-Date -Format HH:mm:ss)] Siap: $Id"
+}
+
+function Start-DevJob($Id, $Stage, $Work) {
+    # Process jobs (Windows PowerShell 5.1) isolate PATH and per-tool env overrides.
+    Start-Job -Name $Id -ErrorAction Stop -ArgumentList $devWorkerPath,$Id,$Stage,$Work -ScriptBlock {
+        param($library, $tool, $phase, $folder)
+        $ErrorActionPreference = 'Stop'
+        . $library -Mode Library
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $script:devRunFolder = $folder
+        $script:devJobPaths = [Collections.Generic.List[string]]::new()
+        Update-DevPath
+        # Distinguish a process that could not start from a failed installer.
+        [IO.File]::WriteAllText((Join-Path $folder "$tool.$phase.started"), '')
+        if ($phase -eq 'Download') {
+            Save-DevDownloads $tool $folder | Out-Host
+        } else {
+            Install-DevTool $tool $folder | Out-Host
+        }
+        [pscustomobject]@{ Tool = $tool; Paths = $script:devJobPaths.ToArray() }
+    }
+}
+
+function Install-DevParallel($Stages, $Directory, $Work, $Limits) {
+    # Chocolatey/MSI and the Inno installer can modify machine PATH themselves.
+    # Only one of them can run at a time. Downloads do not hold that slot.
+    $writers = @('git','vscode','go','php','python','antigravity')
+    $running = @{}
+    $ready = @{}
+    $failed = $false
+    $fallback = $false
+    try {
+        while ($Stages.Count -or $ready.Count) {
+            $installing = @($running.Keys | Where-Object { $Stages[$_] -eq 'Install' })
+            $writerBusy = [bool]($installing | Where-Object { $_ -in $writers })
+            if (-not $writerBusy) {
+                foreach ($id in $ready.Keys) {
+                    try { Complete-DevTool $id $Directory $ready[$id].Paths }
+                    catch {
+                        $failed = $true
+                        Write-Host "[$(Get-Date -Format HH:mm:ss)] Gagal: $id. $($_.Exception.Message)"
+                    }
+                }
+                $ready.Clear()
+            }
+            foreach ($id in $machineTools) {
+                # Reserve capacity for downloads performed internally by installers too.
+                if ($fallback -or $running.Count -ge $Limits.Downloads) { break }
+                if (-not $Stages.ContainsKey($id) -or $running.ContainsKey($id)) { continue }
+                $stage = $Stages[$id]
+                if ($stage -eq 'Install') {
+                    if ($installing.Count -ge $Limits.Installs -or ($writerBusy -and $id -in $writers)) { continue }
+                    if ($id -eq 'hermes' -and $Stages.ContainsKey('git')) { continue }
+                    $installing += $id
+                    if ($id -in $writers) { $writerBusy = $true }
+                    Write-Host "[$(Get-Date -Format HH:mm:ss)] Memasang $id untuk semua akun Windows..."
+                } else {
+                    Write-Host "[$(Get-Date -Format HH:mm:ss)] Mengunduh $id..."
+                }
+                try { $running[$id] = Start-DevJob $id $stage $Work }
+                catch {
+                    $fallback = $true
+                    break
+                }
+            }
+            if (-not $running.Count) { break }
+            $job = Wait-Job -Job @($running.Values) -Any
+            $id = $job.Name
+            try {
+                $result = Receive-Job -Job $job -ErrorAction Stop
+                if ($job.State -ne 'Completed' -or $result.Tool -ne $id) { throw 'Proses instalasi terputus.' }
+                if ($Stages[$id] -eq 'Download') {
+                    $Stages[$id] = 'Install'
+                } else {
+                    $ready[$id] = $result
+                    $Stages.Remove($id)
+                }
+            } catch {
+                if ([IO.File]::Exists((Join-Path $Work "$id.$($Stages[$id]).started"))) {
+                    $Stages.Remove($id)
+                    $failed = $true
+                    Write-Host "[$(Get-Date -Format HH:mm:ss)] Gagal: $id. $($_.Exception.Message)"
+                } else {
+                    $fallback = $true
+                }
+            } finally {
+                Remove-Job -Job $job -Force
+                $running.Remove($id)
+            }
+        }
+    } finally {
+        foreach ($job in $running.Values) { Remove-Job -Job $job -Force -ErrorAction SilentlyContinue }
+    }
+    # Drain active jobs first. Leave only unstarted stages for the serial loop.
+    if ($fallback) { Write-Host 'Proses paralel tidak tersedia. Melanjutkan devtools satu per satu.' }
+    return (-not $failed)
+}
+
 function Install-DevSelection($Config, $Directory, $Work) {
     $failed = $false
+    $script:devRunFolder = $Work
+    $stages = @{}
+    try { $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop }
+    catch { $os = $null }
+    $limits = Get-DevLimits $os
     foreach ($id in $machineTools) {
         if ($id -notin $Config.tools) { continue }
         # Old markers only confirmed installation for the initial RDP user.
         $marker = Join-Path $Directory ($id + '.machine.done')
         if (Test-Path -LiteralPath $marker) { continue }
-        try {
-            if ($id -eq 'chatgpt') {
-                $os = Get-CimInstance Win32_OperatingSystem
-                if ($os.ProductType -ne 1 -or [int]$os.BuildNumber -lt 19041) {
-                    Write-Host 'Dilewati: ChatGPT memerlukan Windows 10 build 19041 atau Windows 11 dengan dukungan MSIX.'
-                    continue
-                }
+        if ($id -eq 'chatgpt') {
+            if (-not $os) {
+                $failed = $true
+                Write-Host 'Gagal: chatgpt. Versi Windows belum terbaca.'
+                continue
             }
+            if ($os.ProductType -ne 1 -or [int]$os.BuildNumber -lt 19041) {
+                Write-Host 'Dilewati: ChatGPT memerlukan Windows 10 build 19041 atau Windows 11 dengan dukungan MSIX.'
+                continue
+            }
+        }
+        $stages[$id] = if ($id -in @('node','antigravity','chatgpt','hermes')) { 'Download' } else { 'Install' }
+    }
+
+    # Keep Rust/MSVC last and alone. Avoid spawning processes when there is no
+    # independent work or when memory/CPU information is unavailable.
+    Write-Host "Batas devtools: $($limits.Downloads) proses, maksimal $($limits.Installs) instalasi bersamaan."
+    $rust = $stages.ContainsKey('rust')
+    $stages.Remove('rust')
+    if ($limits.Installs -gt 1 -and $stages.Count -gt 1 -and $stages.ContainsValue('Download')) {
+        if (-not (Install-DevParallel $stages $Directory $Work $limits)) { $failed = $true }
+    }
+    if ($rust) { $stages['rust'] = 'Install' }
+    foreach ($id in $machineTools) {
+        if (-not $stages.ContainsKey($id)) { continue }
+        try {
+            if ($stages[$id] -eq 'Download') { Save-DevDownloads $id $Work | Out-Host }
             Write-Host "[$(Get-Date -Format HH:mm:ss)] Memasang $id untuk semua akun Windows..."
             Install-DevTool $id $Work | Out-Host
-            [IO.File]::WriteAllText($marker, [DateTime]::UtcNow.ToString('o'))
-            Write-Host "[$(Get-Date -Format HH:mm:ss)] Siap: $id"
+            Complete-DevTool $id $Directory
         } catch {
             $failed = $true
             Write-Host "[$(Get-Date -Format HH:mm:ss)] Gagal: $id. $($_.Exception.Message)"
