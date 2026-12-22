@@ -42,6 +42,45 @@ test('public logs never contain raw URLs, credentials, commands, or unrecognized
   assert.doesNotMatch(JSON.stringify(result), /https?|ftp|private|secret|testing|RyuTest|PASSWORD|telegram|www\./i);
 });
 
+test('ISO warnings survive reboot and stay scoped to one install without suggesting RDP readiness', async () => {
+  const { createIsoReport } = require('../lib/iso-events');
+  const report = createIsoReport({PUBLIC_BASE_URL:'https://installer.example.test'});
+  assert.equal(createIsoReport({}),null);
+  assert.equal(createIsoReport({PUBLIC_BASE_URL:'http://example.test'}),null);
+  const poll = load('api/poll.js',{
+    '../lib/rdp-ready': {...require('../lib/rdp-ready'),checkRdpReady:async()=>false}
+  });
+  async function send(body, status=200) {
+    const res=response();
+    await poll({method:'POST',body},res);
+    assert.equal(res.code,status);
+    return res.data;
+  }
+  const read = {ip:'192.0.2.10',isoReportId:report.id};
+  const write = {isoReport:'FALLBACK',key:report.key};
+  await send({...write,isoReport:'DONE'},400);
+  await send({...write,key:'wrong'},400);
+  await send({...write,key:report.id});
+  assert.equal((await send(read)).logs.length, 0);
+  await send(write);
+  await send(write);
+  const warning = await send(read);
+  assert.equal(warning.status,'WAITING_RDP');
+  assert.equal(warning.logs.length,1);
+  assert.equal(warning.logs[0].type,'warn');
+  assert.match(warning.logs[0].text,/Microsoft.*26200\.6584/);
+  await send({...write,isoReport:'STOP11'});
+  const failure=await send(read);
+  assert.equal(failure.status,'ERROR');
+  assert.equal(failure.rdpReady,false);
+  assert.equal(failure.logs[1].type,'error');
+  assert.doesNotMatch(JSON.stringify(failure),/https|\.iso|[a-f0-9]{64}/);
+  const stopped = publicLogs('[RDP_ISO_STOP10] gagal https://example.test/secret.iso\n[RDP_INSTALL_FAILED]');
+  assert.equal(stopped.length,1);
+  assert.match(stopped[0].text,/Windows 10/);
+  assert.doesNotMatch(stopped[0].text,/https|secret/);
+});
+
 test('defaults and explicit opt-outs apply equally to backend requests; reject shell/control inputs', () => {
   const result = normalizeInstall(body);
   assert.equal(result.enableSsh, true);

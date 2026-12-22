@@ -8,10 +8,11 @@ const { buildWindowsAccessPatchSnippet } = require('../lib/windows-access');
 const { buildAgentStackPatchSnippet } = require('../lib/agent-stack');
 const { readStartupAsset, buildStartupPatchSnippet } = require('../lib/windows-startup');
 const { normalizeWindowsProductKey } = require('../public/windows-product-key');
+const { createIsoReport } = require('../lib/iso-events');
 
 const OS_MAP = {
-  '1': { name: 'Windows 10 Pro (Original)', fallback: 'Windows 10 Pro', iso: 'https://pub-6dbb0a827a924e12aecd6e56406c953b.r2.dev/Windows10Pro.iso' },
-  '2': { name: 'Windows 11 Pro (Original)', fallback: 'Windows 11 Pro', iso: 'https://software-static.download.prss.microsoft.com/dbazure/888969d5-f34g-4e03-ac9d-1f9786c66749/26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENT_CONSUMER_x64FRE_en-us.iso' },
+  '1': { name: 'Windows 10 Pro', fallback: 'Windows 10 Pro', preset: '1' },
+  '2': { name: 'Windows 11 Pro (Original)', fallback: 'Windows 11 Pro', preset: '2' },
   '3': { name: 'Tiny10 23H2 x64 (Ringan - Win10)', fallback: 'Windows 10 Pro', iso: 'https://archive.org/download/tiny-10-23-h2-x64/tiny10%2023h2%20x64.iso' },
   '4': { name: 'Tiny11 24H2 x64 (Ringan - Win11)', fallback: 'Windows 11 Pro', iso: 'https://archive.org/download/tiny-11-23-h2-x64/tiny11%2023h2%20x64.iso' },
   '5': { name: 'Windows Server 2022', fallback: 'Windows Server 2022 SERVERDATACENTER', iso: 'https://software-static.download.prss.microsoft.com/sg/download/888969d5-f34g-4e03-ac9d-1f9786c66749/SERVER_EVAL_x64FRE_en-us.iso' },
@@ -68,7 +69,9 @@ module.exports = async function handler(req, res) {
     return res.status(400).json({ success: false, message: 'IP VPS dan Kredensial SSH (Password atau Private Key .pem) wajib diisi!' });
   }
 
-  const targetIso = customIso || osData.iso;
+  const preset = !customIso && osData.preset;
+  const report = preset && createIsoReport(process.env);
+  const targetIso = customIso || osData.iso || '';
   const targetFallback = osData.fallback;
   const gpuActive = enableGpu === true || enableGpu === 'true' || enableGpu === 1 || enableGpu === '1' || enableGpu === undefined;
 
@@ -136,6 +139,12 @@ ${readStartupAsset('prepare_reinstall.sh')}
 RDP_PREPARE_REINSTALL
 sh "$RDP_INSTALLER_BOOT_DIR/prepare_reinstall.sh" "$RDP_INSTALLER_BOOT_DIR/linode_disk.sh"
 echo "[✓] reinstall.sh berhasil didownload"
+${preset ? `cat > "$RDP_INSTALLER_BOOT_DIR/windows_iso.sh" <<'RDP_ISO_HELPER'
+${readStartupAsset('windows_iso.sh')}
+RDP_ISO_HELPER
+${report ? `printf '%s\\n' ${shellQuote(report.url + ' ' + report.key)} > "$RDP_INSTALLER_BOOT_DIR/iso-report"` : ''}
+. "$RDP_INSTALLER_BOOT_DIR/windows_iso.sh"
+rdp_prepare_iso ${preset}` : ''}
 ${policyPatchSnippet}
 ${accessPatchSnippet}
 ${buildDeveloperToolsPatchSnippet(options)}
@@ -145,17 +154,15 @@ ${gpuPatchSnippet}
 echo "[*] Menjalankan instalasi Windows..."
 echo "🚀 Running Windows installer..."
 
-USE_ISO=false
-if [ -n ${shellQuote(targetIso)} ]; then
-  HTTP_CODE=\$(curl -sIL -o /dev/null -w "%{http_code}" ${shellQuote(targetIso)} || echo "000")
-  if [ "\$HTTP_CODE" = "200" ] || [ "\$HTTP_CODE" = "206" ] || [ "\$HTTP_CODE" = "302" ]; then
-    USE_ISO=true
-  fi
-fi
+${preset ? 'SELECTED_ISO="$RDP_ISO_URL"' : `SELECTED_ISO=${shellQuote(targetIso)}
+if [ -n "$SELECTED_ISO" ]; then
+  HTTP_CODE=$(curl -sIL -o /dev/null -w "%{http_code}" "$SELECTED_ISO" || echo "000")
+  case "$HTTP_CODE" in 200|206|302) ;; *) SELECTED_ISO='' ;; esac
+fi`}
 
-if [ "\$USE_ISO" = "true" ]; then
+if [ -n "$SELECTED_ISO" ]; then
   bash reinstall.sh windows \
-    --iso=${shellQuote(targetIso)} \
+    --iso="$SELECTED_ISO" \
     --image-name=${shellQuote(targetFallback)} \
     --username=${shellQuote(rdpUser)} \
     --password=${shellQuote(rdpPassword)} \
@@ -251,6 +258,7 @@ reboot
         sshPort: Number(sshPort) || 22,
         sshUser: (sshUser || 'root').trim(),
         osName: osData.name,
+        ...(report ? { isoReportId: report.id } : {}),
         rdpPort: Number(rdpPort) || 3389,
         enableGpu: gpuActive,
         developerTools: options.developerTools,

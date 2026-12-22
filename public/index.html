@@ -849,7 +849,7 @@
             <div class="os-indicator"><div class="os-indicator-inner"></div></div>
             <div class="os-info">
               <div class="os-name">Windows 10 Pro</div>
-              <div class="os-badge">Original x64 • Min RAM 2GB</div>
+              <div class="os-badge">x64 • Min RAM 2GB</div>
             </div>
           </label>
 
@@ -1485,6 +1485,7 @@
           if (lockout) lockout.checked = false;
           if (adminPrompts) adminPrompts.checked = false;
           session.startTime = data.data?.startedAt || session.startTime;
+          session.isoReportId = data.data?.isoReportId;
           session.authMethod = currentAuthMethod;
           const {url} = browserHistory.start(session);
           window.history?.replaceState(null, '', '/?setup=1');

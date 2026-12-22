@@ -22,9 +22,7 @@ DEFAULT_PASS="ryudev"
 DEFAULT_RDP_PORT="3389"
 DEFAULT_OS_CHOICE="1"
 
-# Preset ISO URLs (Fast direct mirrors / Cloudflare R2 / Internet Archive)
-ISO_WIN10="https://pub-6dbb0a827a924e12aecd6e56406c953b.r2.dev/Windows10Pro.iso"
-ISO_WIN11="https://software-static.download.prss.microsoft.com/dbazure/888969d5-f34g-4e03-ac9d-1f9786c66749/26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENT_CONSUMER_x64FRE_en-us.iso"
+# The two Pro presets share scripts/windows_iso.sh with the web installer.
 ISO_TINY10="https://archive.org/download/tiny-10-23-h2-x64/tiny10%2023h2%20x64.iso"
 ISO_TINY11="https://archive.org/download/tiny-11-23-h2-x64/tiny11%2023h2%20x64.iso"
 ISO_SERVER2022="https://software-static.download.prss.microsoft.com/sg/download/888969d5-f34g-4e03-ac9d-1f9786c66749/SERVER_EVAL_x64FRE_en-us.iso"
@@ -86,7 +84,7 @@ IP_VPS=$(curl -s4 icanhazip.com || curl -s4 ifconfig.me || curl -s4 api.ipify.or
 # Interactive menu if OS_CHOICE not passed
 if [ -z "$OS_CHOICE" ]; then
     echo -e "${BOLD}Pilih OS yang mau diinstall:${NC}"
-    echo -e " [1] Windows 10 Pro (Original)"
+    echo -e " [1] Windows 10 Pro"
     echo -e " [2] Windows 11 Pro (Original)"
     echo -e " [3] Tiny10 23H2 x64 (Ringan - Win10)"
     echo -e " [4] Tiny11 24H2 x64 (Ringan - Win11)"
@@ -106,12 +104,10 @@ FALLBACK_BUILD=""
 case "$OS_CHOICE" in
     1)
         SELECTED_NAME="Windows 10 Pro"
-        SELECTED_ISO="$ISO_WIN10"
         FALLBACK_BUILD="Windows 10 Pro"
         ;;
     2)
         SELECTED_NAME="Windows 11 Pro"
-        SELECTED_ISO="$ISO_WIN11"
         FALLBACK_BUILD="Windows 11 Pro"
         ;;
     3)
@@ -242,6 +238,13 @@ RDP_INSTALLER_BOOT_DIR=$(mktemp -d /tmp/rdp-boot.XXXXXXXX)
 export RDP_INSTALLER_BOOT_DIR
 trap 'rm -rf -- "$RDP_INSTALLER_BOOT_DIR"' EXIT
 sh "$SCRIPT_DIR/prepare_reinstall.sh" "$SCRIPT_DIR/linode_disk.sh"
+if [ "$OS_CHOICE" = 1 ] || [ "$OS_CHOICE" = 2 ]; then
+    cp "$SCRIPT_DIR/windows_iso.sh" "$RDP_INSTALLER_BOOT_DIR/windows_iso.sh"
+    . "$RDP_INSTALLER_BOOT_DIR/windows_iso.sh"
+    rdp_prepare_iso "$OS_CHOICE"
+    SELECTED_ISO="$RDP_ISO_URL"
+    USE_DIRECT_ISO=true
+fi
 echo -e "${GREEN}[✓] reinstall.sh berhasil didownload${NC}"
 
 # Embed the same payload used by the web installers.

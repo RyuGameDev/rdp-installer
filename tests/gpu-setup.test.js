@@ -153,6 +153,28 @@ for (const enabled of [false, true]) for (const updates of [false, true]) for (c
   });
 }
 
+test('only Pro presets bundle the ISO helper and return a read-only notice ID', async () => {
+  for (const [os,customIso] of [['1',''],['2',''],['2','https://example.test/custom.iso'],['3',''],['4',''],['5',''],['6',''],['7','https://example.test/own.iso']]) {
+    const captured = [];
+    let data;
+    await loadApi(captured, {PUBLIC_BASE_URL:'https://installer.example.test'})({
+      method:'POST',body:{ip:'192.0.2.10',sshPassword:'fixture',os,customIso}
+    },{ setHeader(){},status(code){assert.equal(code,200);return this;},json(result){data=result.data;} });
+    const runner = captured[1];
+    const preset = !customIso && ['1','2'].includes(os);
+    assert.equal(runner.includes('rdp_prepare_iso ' + os),preset);
+    assert.equal(runner.includes('mediafire.com'),preset);
+    assert.equal(runner.includes('Windows10Pro.iso'),false);
+    if (customIso) assert.ok(runner.includes(customIso));
+    assert.doesNotMatch(JSON.stringify(data), /mediafire|https:|iso-report/);
+    if (preset) {
+      const writeKey = runner.match(/https:\/\/installer\.example\.test\/api\/poll ([0-9a-f]{64})/)[1];
+      assert.equal(data.isoReportId,require('node:crypto').createHash('sha256').update(writeKey).digest('hex'));
+      assert.ok(!JSON.stringify(data).includes(writeKey));
+    } else assert.equal(data.isoReportId, undefined);
+  }
+});
+
 test('Windows activation is optional, validates before SSH, and only accepts the two Pro images', async () => {
   const sample = 'AAAAA-BBBBB-CCCCC-DDDDD-EEEEE';
   for (const [os, key, customIso, expected] of [

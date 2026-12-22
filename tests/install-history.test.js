@@ -61,6 +61,17 @@ test('a new browser session resumes the last console the user opened', () => {
   assert.equal(reopened.open(null),null);
 });
 
+test('saved ISO notices and the read ID survive reopening, but write keys and URLs do not', () => {
+  const local=storage(), manager=history(local,storage());
+  const isoReportId='b'.repeat(64);
+  const job=manager.start({...sample,isoReportId,isoReportKey:'private-key'}).job;
+  manager.progress(job,{checkedAt:10,status:'WAITING_RDP'},[{code:'isoFallback',at:10}]);
+  const reopened=history(local,storage()).open(job.id);
+  assert.equal(reopened.session.isoReportId,isoReportId);
+  assert.equal(reopened.job.logs.at(-1).code,'isoFallback');
+  assert.doesNotMatch(JSON.stringify([...local.entries]),/private-|isoReportKey/);
+});
+
 test('history is bounded and survives corrupt data or denied browser storage', () => {
   const local=storage(), manager=history(local,storage());
   for(let i=0;i<11;i++) manager.start({...sample,startTime:i+1});

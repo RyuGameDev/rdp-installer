@@ -37,6 +37,7 @@ function createInstallHistory(local, tab, newId, catalog, events) {
       ip: cleanText(input.ip, 45), sshUser: cleanText(input.sshUser, 128) || 'root', sshPort: port(input.sshPort, 22),
       rdpUser: cleanText(input.rdpUser, 20) || 'Ryudev', rdpPort: port(input.rdpPort, 3389), windowsSshPort: port(input.windowsSshPort, 22),
       osName: cleanText(input.osName, 100) || 'Windows', startTime: timestamp(input.startTime),
+      ...(typeof input.isoReportId === 'string' && /^[a-f0-9]{64}$/.test(input.isoReportId) ? {isoReportId: input.isoReportId} : {}),
       enableGpu: input.enableGpu === true, enableSsh: input.enableSsh === true, enableAgentStack: input.enableAgentStack === true,
       disableWindowsUpdate: input.disableWindowsUpdate === true, disableCrashReboot: input.disableCrashReboot === true,
       authMethod: input.authMethod === 'key' || input.sshKey ? 'key' : 'password', developerTools: selected(input.developerTools)

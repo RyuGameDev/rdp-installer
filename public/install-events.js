@@ -1,6 +1,9 @@
 // Only known public events are kept in browser history. Raw SSH output never belongs here.
 const installEvents = {
   connect: ['Menghubungkan ke VPS target...', 'system'],
+  isoFallback: ['ISO Windows 11 dari MediaFire gagal. Mencoba ISO Microsoft 25H2 (build 26200.6584).', 'warn'],
+  isoStop10: ['ISO Windows 10 dari MediaFire tidak tersedia atau tidak lengkap. Instalasi dihentikan.', 'error'],
+  isoStop11: ['ISO cadangan Microsoft juga gagal. Instalasi Windows 11 dihentikan.', 'error'],
   linodeDisk: ['Installer berhenti karena identitas disk tujuan Linode tidak dapat dipastikan.', 'error'],
   linodeBoot: ['Installer berhenti karena konfigurasi boot Linode belum mendukung jalur GRUB ini.', 'error'],
   linodeGrub: ['Disk sistem Linode terverifikasi. Menyiapkan boot melalui GRUB.', 'system'],

@@ -53,13 +53,22 @@ rdp installer/
 ---
 
 ## 🛡️ Edisi Windows yang Didukung
-* `[1]` Windows 10 Pro (Original x64)
+* `[1]` Windows 10 Pro (x64)
 * `[2]` Windows 11 Pro (Original x64 - Auto TPM Bypass)
 * `[3]` Tiny10 23H2 x64 (Ringan & hemat RAM)
 * `[4]` Tiny11 24H2 x64 (Ultra ringan)
 * `[5]` Windows Server 2022 Datacenter
 * `[6]` Windows Server 2025 Datacenter
 * `[7]` Custom Windows ISO (Direct URL)
+
+## Sumber ISO Windows Pro
+
+Web dan CLI memakai pengaturan yang sama di `scripts/windows_iso.sh`. Keduanya memeriksa respons HTTP dan jenis berkas sebelum reboot, lalu memeriksa ukuran unduhan di Alpine. Link unduhan langsung MediaFire bisa berhenti berfungsi.
+
+* Windows 10 hanya memakai file MediaFire yang dipilih. Installer berhenti jika unduhan gagal atau ukurannya berbeda. Installer tidak memeriksa SHA-256 Windows 10.
+* Windows 11 mencoba MediaFire 26H2 (26300.9457). Jika link, unduhan, atau SHA-256 gagal, installer mencoba ISO Microsoft 25H2 (26200.6584). Jika cadangan juga gagal, installer berhenti.
+
+Konsol VPS mencatat peringatan dan kegagalan ISO. Untuk meneruskan peristiwa ke web saat SSH terputus, installer memakai `PUBLIC_BASE_URL` HTTPS atau alamat deployment Vercel. VPS hanya mengirim kode peristiwa dan kunci acak per instalasi. Web menyimpan peristiwa di memori proses hingga enam jam dan browser menyimpan log yang sudah diterima. Jika proses web berganti atau panggilan HTTPS gagal, periksa konsol VPS. Setelah reboot, partisi bisa sudah berubah meski unduhan ISO belum selesai.
 
 ## Deteksi disk Linode
 
