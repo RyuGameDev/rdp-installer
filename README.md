@@ -100,6 +100,24 @@ Setup memasang Chrome dari MSI resmi Google bila belum tersedia atau terlalu lam
 
 Setelah login RDP, buka shortcut tersebut dan kunjungi `chrome://gpu`. Periksa `Display type: ANGLE_D3D11_WARP` dan `GL_RENDERER` berisi `Microsoft Basic Render Driver`. Keberhasilan konfigurasi atau port RDP terbuka belum membuktikan renderer aktif. WARP menggunakan CPU, berlaku untuk Chrome yang dibuka melalui shortcut ini, dan tidak menjamin dukungan game/aplikasi lain.
 
+### Roblox Web Play lewat WARP
+
+Opsi `--gpu` juga membuat dua shortcut di desktop dan Start Menu. **Roblox Web Play (WARP)** membuka beranda Roblox. **Roblox Web Play (WARP Ringan)** meminta jendela 868 × 574 dan skala Chrome 100% untuk mengurangi jumlah piksel. Biarkan jendelanya kecil jika CPU kewalahan. Keduanya tetap memakai CPU dan tidak memerlukan Python atau ekstensi.
+
+1. Simpan pekerjaan dan tutup semua jendela profil WARP sebelum membuka shortcut Roblox. Chrome biasa boleh tetap berjalan.
+2. Login ke Roblox jika diperlukan. Ketiga shortcut memakai `%LOCALAPPDATA%\RdpInstaller\Chrome-WARP` milik pengguna Windows yang sedang login. VPS baru atau instalasi ulang Windows biasanya memerlukan login baru. Setup tidak menyalin sesi, menghapus data situs, atau mengubah skor benchmark.
+3. Buka halaman game, tunggu pemeriksaan perangkat, lalu muat ulang halaman sekali jika tombol masih menawarkan unduhan. Saat Web Play tersedia, tombol Play membuka tab `play.roblox.com`. [Roblox menentukan ketersediaan Web Play](https://en.help.roblox.com/hc/en-us/articles/56268653893524-Play-Roblox-in-Your-Web-Browser-Web-Play-Beta) berdasarkan akun, browser, perangkat dan game.
+
+[Web Play memakai WebGPU](https://devforum.roblox.com/t/sharper-web-play-rendering-with-webgpu/4996719). Saat shortcut dibuka, launcher mencari kandidat Microsoft Basic Render Driver lewat DXGI dalam sesi RDP aktif. Launcher memilih LUID saat itu dengan `--use-adapter-luid` dan mengabaikan daftar blokir GPU Chrome lewat `--ignore-gpu-blocklist` hanya untuk sesi WARP tersebut. Driver yang diblokir dapat bermasalah. Gunakan Chrome biasa untuk penelusuran umum. Jika tidak ada kandidat, launcher menampilkan pesan dan shortcut WebGL lama tetap tersedia.
+
+Untuk memeriksa pilihan adaptor dan argumen tanpa membuka Chrome, jalankan perintah berikut dari PowerShell x64 pada sesi desktop pengguna sesuai kebijakan mesin.
+
+```powershell
+& "$env:ProgramData\RdpInstaller\Launch-Roblox-WARP.ps1" -WebPlay Normal -CheckOnly
+```
+
+### Log dan pembaruan Chrome WARP
+
 Log tersedia di `C:\gpu_install.log` dan `%ProgramData%\RdpInstaller\chrome-warp-setup.log`. Kegagalan unduh atau instalasi dicatat sebagai kegagalan; setup tidak menghapus antivirus, memasang pengecualian, mengganti DLL grafis sistem, atau me-restart Windows. Jika setup gagal, perbaiki penyebab pada log lalu jalankan ulang file `C:\enable_software_gpu.ps1` sebagai Administrator sesuai kebijakan PowerShell mesin tersebut.
 
 Untuk Windows yang sudah terpasang, tombol **Unduh Setup Chrome WARP** menyediakan file yang sama melalui `/api/gpu-script` agar dapat diperiksa sebelum dijalankan di VPS. Mengubah atau mem-push installer tidak otomatis mengubah VPS yang sudah terpasang.
